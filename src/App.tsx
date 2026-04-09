@@ -44,6 +44,7 @@ type BroadcastDraftState = {
   mixRuEnLetters: boolean
   ensureUniqueMessages: boolean
   draftStatus: string | null
+  showAdvanced: boolean
 }
 
 type WarmupDraftState = {
@@ -59,16 +60,16 @@ type WarmupDraftState = {
   retryAttempts: string
   stopAfterErrors: string
   draftStatus: string | null
+  showAdvanced: boolean
 }
 
 function createBroadcastDraft(): BroadcastDraftState {
   return {
-    campaignName: 'Прогрев WhatsApp',
+    campaignName: '',
     selectedAccountIds: [],
     recipientsFilePath: '',
     markProcessedNumbers: true,
-    spintaxTemplate:
-      '{Здравствуйте|Добрый день|Привет}! {Подготовил|Собрал|Оставил} для вас {несколько вариантов|новое предложение|короткую информацию}. {Если интересно, отвечу подробнее|Если актуально, пришлю детали следующим сообщением|Если удобно, могу отправить подробности}.',
+    spintaxTemplate: '',
     messagesPerNumber: '1',
     minimumWords: '8',
     typingMinSec: '5',
@@ -79,15 +80,16 @@ function createBroadcastDraft(): BroadcastDraftState {
     stopAfterErrors: '5',
     randomFullMessages: true,
     useSpintax: true,
-    mixRuEnLetters: true,
+    mixRuEnLetters: false,
     ensureUniqueMessages: true,
-    draftStatus: 'Пока переносим UI и состояние. Боевой запуск следующим этапом.',
+    draftStatus: null,
+    showAdvanced: false,
   }
 }
 
 function createWarmupDraft(): WarmupDraftState {
   return {
-    campaignName: 'Прогрев WhatsApp',
+    campaignName: '',
     selectedAccountIds: [],
     recipientsFilePath: '',
     markProcessedNumbers: true,
@@ -98,7 +100,8 @@ function createWarmupDraft(): WarmupDraftState {
     intervalMaxSec: '35',
     retryAttempts: '1',
     stopAfterErrors: '5',
-    draftStatus: 'Короткие сообщения для прогрева генерируются автоматически. Боевой запуск перенесём следующим шагом.',
+    draftStatus: null,
+    showAdvanced: false,
   }
 }
 
@@ -139,10 +142,10 @@ function initialsForAccount(name: string) {
 
 function avatarGradientForAccount(accountId: string) {
   const gradients = [
-    'linear-gradient(135deg, #5c7abf, #88b1e8)',
-    'linear-gradient(135deg, #5f9877, #8bc79f)',
-    'linear-gradient(135deg, #88649f, #c69fe0)',
-    'linear-gradient(135deg, #8e7363, #ccb09d)'
+    'linear-gradient(135deg, #3b82f6, #60a5fa)',
+    'linear-gradient(135deg, #10b981, #34d399)',
+    'linear-gradient(135deg, #8b5cf6, #a78bfa)',
+    'linear-gradient(135deg, #f59e0b, #fbbf24)'
   ]
 
   const value = [...accountId].reduce((sum, char) => sum + char.charCodeAt(0), 0)
@@ -258,7 +261,7 @@ export function App() {
       applySnapshot(nextSnapshot)
       setErrorMessage(null)
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Не удалось загрузить dashboard.')
+      setErrorMessage(error instanceof Error ? error.message : 'Не удалось загрузить данные.')
     } finally {
       refreshInFlightRef.current = false
       if (showBusy) {
@@ -296,7 +299,7 @@ export function App() {
 
   const sendCurrentMessage = async () => {
     if (!selectedAccount || !selectedChat) {
-      setComposerStatus('Сначала выбери аккаунт и чат.')
+      setComposerStatus('Сначала выберите аккаунт и чат.')
       return
     }
 
@@ -312,7 +315,7 @@ export function App() {
     }
 
     setComposerBusy(true)
-    setComposerStatus('Отправляем сообщение...')
+    setComposerStatus('Отправляем...')
 
     try {
       const result: SendMessageResult = await getDesktopBridge().sendMessage({
@@ -324,15 +327,15 @@ export function App() {
       if (result.status !== 'sent') {
         const reason =
           result.error ??
-          (result.skippedReason ? `Отправка пропущена: ${result.skippedReason}` : 'Сообщение не отправлено.')
+          (result.skippedReason ? `Пропущено: ${result.skippedReason}` : 'Сообщение не отправлено.')
         throw new Error(reason)
       }
 
       setComposerText('')
-      setComposerStatus('Сообщение отправлено.')
+      setComposerStatus('Отправлено')
       await refresh()
     } catch (error) {
-      setComposerStatus(error instanceof Error ? error.message : 'Не удалось отправить сообщение.')
+      setComposerStatus(error instanceof Error ? error.message : 'Ошибка отправки.')
     } finally {
       setComposerBusy(false)
     }
@@ -340,12 +343,12 @@ export function App() {
 
   const runNumberCheck = async () => {
     if (!selectedAccount) {
-      setCheckerStatus('Сначала выбери аккаунт слева.')
+      setCheckerStatus('Сначала выберите аккаунт.')
       return
     }
 
     if (selectedAccount.source !== 'v2-runtime') {
-      setCheckerStatus('Для этого аккаунта проверка недоступна.')
+      setCheckerStatus('Проверка недоступна для этого аккаунта.')
       return
     }
 
@@ -355,12 +358,12 @@ export function App() {
       .filter(Boolean)
 
     if (numbers.length === 0) {
-      setCheckerStatus('Добавь хотя бы один номер для проверки.')
+      setCheckerStatus('Введите номера для проверки.')
       return
     }
 
     setCheckerBusy(true)
-    setCheckerStatus('Проверяем номера...')
+    setCheckerStatus('Проверяем...')
 
     try {
       const result = await getDesktopBridge().runNumberCheck({
@@ -372,16 +375,14 @@ export function App() {
 
       if (result.status === 'ok') {
         const foundCount = result.results.filter((item) => item.exists).length
-        setCheckerStatus(`Проверка завершена. Найдено: ${foundCount} из ${result.count}.`)
+        setCheckerStatus(`Найдено: ${foundCount} из ${result.count}`)
       } else if (result.status === 'skipped') {
-        setCheckerStatus(
-          result.skippedReason ? `Проверка пропущена: ${result.skippedReason}` : 'Проверка была пропущена.',
-        )
+        setCheckerStatus(result.skippedReason ? `Пропущено: ${result.skippedReason}` : 'Проверка пропущена.')
       } else {
-        setCheckerStatus(result.error ?? 'Проверка завершилась с ошибкой.')
+        setCheckerStatus(result.error ?? 'Ошибка проверки.')
       }
     } catch (error) {
-      setCheckerStatus(error instanceof Error ? error.message : 'Не удалось выполнить проверку.')
+      setCheckerStatus(error instanceof Error ? error.message : 'Ошибка проверки.')
     } finally {
       setCheckerBusy(false)
     }
@@ -529,7 +530,7 @@ export function App() {
         } catch (error) {
           if (!cancelled) {
             setPairingError(
-              error instanceof Error ? error.message : 'Не удалось обновить состояние подключения.',
+              error instanceof Error ? error.message : 'Ошибка подключения.',
             )
           }
         }
@@ -555,10 +556,10 @@ export function App() {
       errorCorrectionLevel: 'M',
       margin: 2,
       color: {
-        dark: '#111111',
+        dark: '#1f2937',
         light: '#ffffff'
       },
-      width: 320
+      width: 200
     })
       .then((svg) => {
         if (!cancelled) {
@@ -567,7 +568,7 @@ export function App() {
       })
       .catch((error) => {
         if (!cancelled) {
-          setPairingError(error instanceof Error ? error.message : 'Не удалось отрисовать QR.')
+          setPairingError(error instanceof Error ? error.message : 'Ошибка QR.')
         }
       })
 
@@ -606,12 +607,6 @@ export function App() {
 
   const connectedAccounts = snapshot?.counts.connected ?? 0
   const totalAccounts = snapshot?.counts.total ?? 0
-  const activeTabDescription =
-    snapshot?.tabs.find((tab) => tab.id === activeTab)?.description ?? ''
-  const accountAvatarText = selectedAccount ? initialsForAccount(selectedAccount.displayName) : 'WA'
-  const accountAvatarColor = selectedAccount
-    ? avatarGradientForAccount(selectedAccount.id)
-    : 'linear-gradient(135deg, #dbe8df, #bfd3c3)'
   const countdownSeconds =
     pairingSnapshot?.qrExpiresAtMs != null
       ? Math.max(0, Math.ceil((pairingSnapshot.qrExpiresAtMs - Date.now()) / 1000))
@@ -631,24 +626,6 @@ export function App() {
   const selectedWarmupAccounts = (snapshot?.accounts ?? []).filter((account) =>
     warmupDraft.selectedAccountIds.includes(account.id),
   )
-  const selectedBroadcastAccountsLabel =
-    selectedBroadcastAccounts.length === 0
-      ? 'Не выбраны'
-      : selectedBroadcastAccounts.length <= 2
-        ? selectedBroadcastAccounts.map((account) => account.displayName).join(', ')
-        : `${selectedBroadcastAccounts
-            .slice(0, 2)
-            .map((account) => account.displayName)
-            .join(', ')}, и ещё ${selectedBroadcastAccounts.length - 2}`;
-  const selectedWarmupAccountsLabel =
-    selectedWarmupAccounts.length === 0
-      ? 'Не выбраны'
-      : selectedWarmupAccounts.length <= 2
-        ? selectedWarmupAccounts.map((account) => account.displayName).join(', ')
-        : `${selectedWarmupAccounts
-            .slice(0, 2)
-            .map((account) => account.displayName)
-            .join(', ')}, и ещё ${selectedWarmupAccounts.length - 2}`;
 
   useEffect(() => {
     if (!selectedAccount) {
@@ -718,20 +695,16 @@ export function App() {
   return (
     <div className="app-root">
       <div className="app-scene">
-        <div className="scene-glow scene-glow-left" />
-        <div className="scene-glow scene-glow-right" />
-        <div className="scene-glow scene-glow-bottom" />
-
         <div className="app-frame">
           <div className="desktop-shell">
-            <aside className="accounts-sidebar surface">
+            {/* Sidebar */}
+            <aside className="accounts-sidebar">
               <div className="sidebar-brand">
-                <p className="eyebrow">WhatsappRust</p>
                 <div className="sidebar-headline">
                   <h1 className="sidebar-title">Аккаунты</h1>
                   <span className="count-pill soft">{totalAccounts}</span>
                 </div>
-                <p className="sidebar-note">Подключенные аккаунты и их статус.</p>
+                <p className="sidebar-note">Подключенные аккаунты WhatsApp</p>
               </div>
 
               <div className="accounts-stack">
@@ -760,17 +733,13 @@ export function App() {
                         </span>
                       </div>
                     </div>
-
-                    <div className="account-meta">
-                      <span className={`mini-status ${toneClassForStatus(account.status)}`} />
-                    </div>
                   </button>
                 ))}
               </div>
 
               <div className="accounts-actions">
                 <button className="add-account-button" onClick={openAddAccount}>
-                  <span>Добавить аккаунт</span>
+                  Добавить аккаунт
                 </button>
 
                 {selectedAccount ? (
@@ -785,16 +754,13 @@ export function App() {
               </div>
             </aside>
 
-            <header className="top-status-bar surface">
+            {/* Top Bar + Tabs */}
+            <header className="top-status-bar">
               <div className="top-status-copy">
                 <div className="top-status-identity">
-                  <div className="avatar large topbar-avatar" style={{ background: accountAvatarColor }}>
-                    {accountAvatarText}
-                  </div>
                   <div>
-                    <p className="eyebrow">Текущий аккаунт</p>
                     <h2 className="top-status-title">
-                      {selectedAccount?.displayName ?? 'Аккаунт не выбран'}
+                      {selectedAccount?.displayName ?? 'Выберите аккаунт'}
                     </h2>
                     <p className="top-status-subtitle">{selectedAccount?.phone ?? ''}</p>
                   </div>
@@ -803,12 +769,6 @@ export function App() {
 
               <div className="top-status-side">
                 <div className="top-status-summary">
-                  <div className="top-status-summary-item">
-                    <span className="top-status-summary-label">Состояние</span>
-                    <strong className="top-status-summary-value">
-                      {connectedAccounts > 0 ? 'Подключено' : 'Неактивно'}
-                    </strong>
-                  </div>
                   <div className="top-status-summary-item">
                     <span className="top-status-summary-label">Активно</span>
                     <strong className="top-status-summary-value">{connectedAccounts}</strong>
@@ -823,10 +783,9 @@ export function App() {
                   <button className="refresh-button" onClick={() => void refresh()} disabled={isRefreshing}>
                     {isRefreshing ? 'Обновляем...' : 'Обновить'}
                   </button>
-                  {selectedAccount ? (
+                  {selectedAccount && isManageableAccount(selectedAccount) ? (
                     <button
                       className="secondary-button"
-                      disabled={!isManageableAccount(selectedAccount)}
                       onClick={() =>
                         void getDesktopBridge().ensureAccount(selectedAccount.id).then(() => refresh())
                       }
@@ -835,17 +794,10 @@ export function App() {
                     </button>
                   ) : null}
                 </div>
-
-                <p className="top-status-note">
-                  {connectedAccounts > 0
-                    ? `Подключено аккаунтов: ${connectedAccounts}`
-                    : 'Активных сессий нет'}
-                </p>
-                <p className="top-status-note">{activeTabDescription}</p>
               </div>
             </header>
 
-            <nav className="workspace-switch surface">
+            <nav className="workspace-switch">
               {snapshot?.tabs.map((tab) => (
                 <button
                   key={tab.id}
@@ -857,12 +809,13 @@ export function App() {
               ))}
             </nav>
 
+            {/* Accounts Tab */}
             {activeTab === 'accounts' ? (
-              <section className="accounts-main-panel surface">
+              <section className="accounts-main-panel">
                 {errorMessage ? (
                   <div className="settings-card">
                     <div className="settings-card-head">
-                      <h3>Не удалось загрузить данные</h3>
+                      <h3>Ошибка загрузки</h3>
                       <p>{errorMessage}</p>
                     </div>
                   </div>
@@ -870,32 +823,8 @@ export function App() {
 
                 <div className="settings-card">
                   <div className="settings-card-head">
-                    <h3>v2: аккаунты, QR и relink</h3>
-                    <p>
-                      Это первый перенесённый модуль нового стека. Он уже работает через Node core и
-                      `packages/wa-gateway`.
-                    </p>
-                  </div>
-
-                  <div className="settings-grid two-columns">
-                    <div className="value-card">
-                      <span>Desktop</span>
-                      <strong>{snapshot?.summary.desktop ?? 'Electron + React'}</strong>
-                    </div>
-                    <div className="value-card">
-                      <span>Gateway</span>
-                      <strong>{snapshot?.summary.gateway ?? 'Baileys workspace package'}</strong>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="settings-card">
-                  <div className="settings-card-head">
-                    <h3>Выбранный аккаунт</h3>
-                    <p>
-                      Здесь будет рабочая зона сессии для нового Node-стека. Пока оставил только
-                      базовые действия.
-                    </p>
+                    <h3>Информация об аккаунте</h3>
+                    <p>Основные данные выбранного аккаунта.</p>
                   </div>
 
                   {selectedAccount ? (
@@ -912,21 +841,18 @@ export function App() {
                         <span>Статус</span>
                         <strong>{labelForStatus(selectedAccount.status)}</strong>
                       </div>
-                      <div className="summary-row">
-                        <span>Источник</span>
-                        <strong>{selectedAccount.source}</strong>
-                      </div>
                     </div>
                   ) : (
-                    <p className="summary-note">Пока аккаунтов нет. Начни с кнопки «Добавить аккаунт».</p>
+                    <p className="summary-note">Аккаунты не подключены. Добавьте аккаунт через кнопку в боковой панели.</p>
                   )}
                 </div>
               </section>
-      ) : null}
+            ) : null}
 
+            {/* Dialogs Tab */}
             {activeTab === 'dialogs' ? (
               <>
-                <section className="chat-list-panel surface">
+                <section className="chat-list-panel">
                   {selectedAccount ? (
                     <>
                       <div className="section-header">
@@ -942,14 +868,14 @@ export function App() {
                           className="search-input"
                           type="text"
                           value={chatSearchQuery}
-                          placeholder="Найти чат"
+                          placeholder="Поиск чата..."
                           onChange={(event) => setChatSearchQuery(event.target.value)}
                         />
                       </label>
 
                       <div className="chat-list">
                         {visibleChats.length === 0 ? (
-                          <div className="search-empty">По этому запросу ничего не найдено.</div>
+                          <div className="search-empty">Чаты не найдены</div>
                         ) : (
                           visibleChats.map((chat) => (
                             <button
@@ -982,12 +908,12 @@ export function App() {
                     </>
                   ) : (
                     <div className="empty-state">
-                      <p>Нет выбранного аккаунта</p>
+                      <p>Выберите аккаунт</p>
                     </div>
                   )}
                 </section>
 
-                <section className="chat-view-panel surface">
+                <section className="chat-view-panel">
                   {selectedAccount && selectedChat ? (
                     <>
                       <div className="chat-header">
@@ -1035,13 +961,9 @@ export function App() {
                           className="composer-input"
                           value={composerText}
                           placeholder={
-                            !selectedAccount
-                              ? 'Сначала выбери аккаунт'
-                              : !selectedChat
-                                ? 'Сначала выбери чат'
-                                : !canSendInSelectedChat
-                                  ? 'В этот чат отправка недоступна'
-                                  : 'Введите сообщение'
+                            !canSendInSelectedChat
+                              ? 'В этот чат отправка недоступна'
+                              : 'Введите сообщение...'
                           }
                           disabled={composerBusy || !canSendInSelectedChat}
                           onChange={(event) => setComposerText(event.target.value)}
@@ -1057,65 +979,48 @@ export function App() {
                           disabled={composerBusy || !canSendInSelectedChat || !composerText.trim()}
                           onClick={() => void sendCurrentMessage()}
                         >
-                          {composerBusy ? 'Отправляем...' : 'Отправить'}
+                          {composerBusy ? 'Отправка...' : 'Отправить'}
                         </button>
                       </div>
 
                       {composerStatus ? (
                         <p className="composer-status">{composerStatus}</p>
-                      ) : !canSendInSelectedChat ? (
-                        <p className="composer-status">В служебные и пустые чаты отправка отключена.</p>
                       ) : null}
                     </>
                   ) : (
                     <div className="empty-state">
-                      <p>Нет выбранного чата</p>
+                      <p>Выберите чат</p>
                     </div>
                   )}
                 </section>
               </>
             ) : null}
 
+            {/* Broadcast Tab - Simplified */}
             {activeTab === 'broadcast' ? (
-              <section className="accounts-main-panel surface">
+              <section className="accounts-main-panel">
                 <div className="broadcast-panel">
                   <section className="settings-card broadcast-intro-card">
                     <h2 className="section-title">Рассылка</h2>
                     <p className="section-subtitle">
-                      Выбери аккаунты, файл с номерами, задай текст и темп отправки. Следующим этапом сюда
-                      переедет и боевой запуск.
+                      Массовая отправка сообщений по списку номеров
                     </p>
                     {broadcastDraft.draftStatus ? (
                       <p className="broadcast-draft-status">{broadcastDraft.draftStatus}</p>
                     ) : null}
                   </section>
 
+                  {/* Step 1: Account Selection */}
                   <section className="settings-card">
                     <div className="settings-card-head">
-                      <h3>1. Аккаунты отправки</h3>
-                      <p>Отметь аккаунты, которые будут использоваться в этой рассылке.</p>
+                      <h3>Аккаунты отправки</h3>
+                      <p>Выберите аккаунты для рассылки</p>
                     </div>
-
-                    <div className="settings-grid two-columns">
-                      <label className="field-block span-two">
-                        <span className="field-label">Название рассылки</span>
-                        <input
-                          className="settings-input"
-                          type="text"
-                          value={broadcastDraft.campaignName}
-                          placeholder="Например: Прогрев новых чатов"
-                          onChange={(event) => updateBroadcastDraft('campaignName', event.target.value)}
-                        />
-                      </label>
-                    </div>
-
-                    <p className="broadcast-selected-note">Сейчас выбрано: {selectedBroadcastAccountsLabel}</p>
 
                     {snapshot?.accounts.length ? (
                       <div className="checkbox-list">
                         {snapshot.accounts.map((account) => {
                           const checked = broadcastDraft.selectedAccountIds.includes(account.id)
-
                           return (
                             <label
                               key={account.id}
@@ -1127,16 +1032,13 @@ export function App() {
                                 checked={checked}
                                 onChange={() => toggleBroadcastAccount(account.id)}
                               />
-
                               <div className="avatar" style={{ background: avatarGradientForAccount(account.id) }}>
                                 {initialsForAccount(account.displayName)}
                               </div>
-
                               <div className="checkbox-copy">
                                 <strong className="checkbox-title">{account.displayName}</strong>
                                 <span className="checkbox-description">{account.phone}</span>
                               </div>
-
                               <span className={`account-presence ${toneClassForStatus(account.status)}`}>
                                 {labelForStatus(account.status)}
                               </span>
@@ -1146,232 +1048,199 @@ export function App() {
                       </div>
                     ) : (
                       <div className="summary-note">
-                        <p>Нет подключённых аккаунтов. Сначала добавь хотя бы один аккаунт слева.</p>
+                        <p>Нет подключенных аккаунтов</p>
                       </div>
                     )}
                   </section>
 
+                  {/* Step 2: Recipients */}
                   <section className="settings-card">
                     <div className="settings-card-head">
-                      <h3>2. Файл с номерами</h3>
-                      <p>TXT-файл, из которого будут браться номера для отправки.</p>
+                      <h3>Получатели</h3>
+                      <p>Файл со списком номеров</p>
                     </div>
 
-                    <div className="settings-grid two-columns">
-                      <label className="field-block span-two">
-                        <span className="field-label">Путь к TXT-файлу с номерами</span>
-                        <input
-                          className="settings-input"
-                          type="text"
-                          value={broadcastDraft.recipientsFilePath}
-                          placeholder="/Users/.../numbers.txt"
-                          onChange={(event) => updateBroadcastDraft('recipientsFilePath', event.target.value)}
-                        />
-                      </label>
+                    <div className="field-block">
+                      <span className="field-label">Путь к файлу</span>
+                      <input
+                        className="settings-input"
+                        type="text"
+                        value={broadcastDraft.recipientsFilePath}
+                        placeholder="/path/to/numbers.txt"
+                        onChange={(event) => updateBroadcastDraft('recipientsFilePath', event.target.value)}
+                      />
+                    </div>
 
-                      <label className="checkbox-row checked span-two">
+                    <div className="checkbox-list">
+                      <label className={broadcastDraft.markProcessedNumbers ? 'checkbox-row checked' : 'checkbox-row'}>
                         <input
                           className="checkbox-input"
                           type="checkbox"
                           checked={broadcastDraft.markProcessedNumbers}
-                          onChange={() =>
-                            updateBroadcastDraft('markProcessedNumbers', !broadcastDraft.markProcessedNumbers)
-                          }
+                          onChange={() => updateBroadcastDraft('markProcessedNumbers', !broadcastDraft.markProcessedNumbers)}
                         />
                         <div className="checkbox-copy">
-                          <strong className="checkbox-title">Помечать номер в TXT</strong>
-                          <span className="checkbox-description">
-                            После успешной отправки номер будет отмечен как обработанный.
-                          </span>
+                          <strong className="checkbox-title">Помечать обработанные номера</strong>
+                          <span className="checkbox-description">Номера будут отмечены после отправки</span>
                         </div>
                       </label>
                     </div>
                   </section>
 
+                  {/* Step 3: Message */}
                   <section className="settings-card">
                     <div className="settings-card-head">
-                      <h3>3. Текст и рандомизация</h3>
-                      <p>Шаблон сообщения и параметры вариативности текста.</p>
+                      <h3>Текст сообщения</h3>
+                      <p>Шаблон сообщения для рассылки</p>
                     </div>
 
-                    <div className="settings-grid two-columns">
-                      <label className="field-block">
-                        <span className="field-label">Минимум слов в сообщении</span>
-                        <input
-                          className="settings-input"
-                          type="text"
-                          value={broadcastDraft.minimumWords}
-                          placeholder="8"
-                          onChange={(event) => updateBroadcastDraft('minimumWords', event.target.value)}
-                        />
-                      </label>
-
-                      <label className="field-block">
-                        <span className="field-label">Сообщений на один номер</span>
-                        <input
-                          className="settings-input"
-                          type="text"
-                          value={broadcastDraft.messagesPerNumber}
-                          placeholder="1"
-                          onChange={(event) => updateBroadcastDraft('messagesPerNumber', event.target.value)}
-                        />
-                      </label>
-
-                      <label className="field-block span-two">
-                        <span className="field-label">Шаблон / спинтакс</span>
-                        <textarea
-                          className="settings-textarea"
-                          value={broadcastDraft.spintaxTemplate}
-                          placeholder="Напиши здесь текст сообщения или шаблон со спинтаксом"
-                          onChange={(event) => updateBroadcastDraft('spintaxTemplate', event.target.value)}
-                        />
-                      </label>
+                    <div className="field-block">
+                      <textarea
+                        className="settings-textarea"
+                        value={broadcastDraft.spintaxTemplate}
+                        placeholder="Введите текст сообщения. Можно использовать {вариант1|вариант2} для рандомизации."
+                        onChange={(event) => updateBroadcastDraft('spintaxTemplate', event.target.value)}
+                      />
                     </div>
 
-                    <div className="checkbox-list compact-checkbox-list">
-                      {[
-                        ['randomFullMessages', 'Полные рандомные предложения', 'Генерировать полноценные варианты, а не короткие фразы.'],
-                        ['useSpintax', 'Использовать спинтакс', 'Подставлять разные слова и фразы из шаблона.'],
-                        ['mixRuEnLetters', 'Смешивать похожие русские и английские буквы', 'Небольшая вариативность написания для разных сообщений.'],
-                        ['ensureUniqueMessages', 'Делать каждое сообщение уникальным', 'Не повторять одинаковый текст между отправками.'],
-                      ].map(([key, title, description]) => {
-                        const typedKey = key as
-                          | 'randomFullMessages'
-                          | 'useSpintax'
-                          | 'mixRuEnLetters'
-                          | 'ensureUniqueMessages'
-                        const checked = broadcastDraft[typedKey]
-
-                        return (
-                          <label key={key} className={checked ? 'checkbox-row checked' : 'checkbox-row'}>
-                            <input
-                              className="checkbox-input"
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() => updateBroadcastDraft(typedKey, !checked)}
-                            />
-                            <div className="checkbox-copy">
-                              <strong className="checkbox-title">{title}</strong>
-                              <span className="checkbox-description">{description}</span>
-                            </div>
-                          </label>
-                        )
-                      })}
-                    </div>
-                  </section>
-
-                  <section className="settings-card">
-                    <div className="settings-card-head">
-                      <h3>4. Темп отправки</h3>
-                      <p>Имитация набора и задержки между сообщениями задаются диапазонами.</p>
-                    </div>
-
-                    <div className="settings-grid three-columns">
-                      <label className="field-block">
-                        <span className="field-label">Набор текста от, сек</span>
+                    <div className="checkbox-list">
+                      <label className={broadcastDraft.useSpintax ? 'checkbox-row checked' : 'checkbox-row'}>
                         <input
-                          className="settings-input"
-                          type="text"
-                          value={broadcastDraft.typingMinSec}
-                          onChange={(event) => updateBroadcastDraft('typingMinSec', event.target.value)}
+                          className="checkbox-input"
+                          type="checkbox"
+                          checked={broadcastDraft.useSpintax}
+                          onChange={() => updateBroadcastDraft('useSpintax', !broadcastDraft.useSpintax)}
                         />
+                        <div className="checkbox-copy">
+                          <strong className="checkbox-title">Использовать спинтакс</strong>
+                          <span className="checkbox-description">Рандомизация текста через {"{"} {"}"}</span>
+                        </div>
                       </label>
-                      <label className="field-block">
-                        <span className="field-label">Набор текста до, сек</span>
+                      <label className={broadcastDraft.ensureUniqueMessages ? 'checkbox-row checked' : 'checkbox-row'}>
                         <input
-                          className="settings-input"
-                          type="text"
-                          value={broadcastDraft.typingMaxSec}
-                          onChange={(event) => updateBroadcastDraft('typingMaxSec', event.target.value)}
+                          className="checkbox-input"
+                          type="checkbox"
+                          checked={broadcastDraft.ensureUniqueMessages}
+                          onChange={() => updateBroadcastDraft('ensureUniqueMessages', !broadcastDraft.ensureUniqueMessages)}
                         />
-                      </label>
-                      <label className="field-block">
-                        <span className="field-label">Интервал от, сек</span>
-                        <input
-                          className="settings-input"
-                          type="text"
-                          value={broadcastDraft.intervalMinSec}
-                          onChange={(event) => updateBroadcastDraft('intervalMinSec', event.target.value)}
-                        />
-                      </label>
-                      <label className="field-block">
-                        <span className="field-label">Интервал до, сек</span>
-                        <input
-                          className="settings-input"
-                          type="text"
-                          value={broadcastDraft.intervalMaxSec}
-                          onChange={(event) => updateBroadcastDraft('intervalMaxSec', event.target.value)}
-                        />
-                      </label>
-                      <label className="field-block">
-                        <span className="field-label">Повторы при ошибке</span>
-                        <input
-                          className="settings-input"
-                          type="text"
-                          value={broadcastDraft.retryAttempts}
-                          onChange={(event) => updateBroadcastDraft('retryAttempts', event.target.value)}
-                        />
-                      </label>
-                      <label className="field-block">
-                        <span className="field-label">Стоп после ошибок</span>
-                        <input
-                          className="settings-input"
-                          type="text"
-                          value={broadcastDraft.stopAfterErrors}
-                          onChange={(event) => updateBroadcastDraft('stopAfterErrors', event.target.value)}
-                        />
+                        <div className="checkbox-copy">
+                          <strong className="checkbox-title">Уникальные сообщения</strong>
+                          <span className="checkbox-description">Каждое сообщение будет отличаться</span>
+                        </div>
                       </label>
                     </div>
                   </section>
 
+                  {/* Advanced Settings (Collapsible) */}
+                  <section className="settings-card">
+                    <button
+                      className="secondary-button"
+                      style={{ marginBottom: broadcastDraft.showAdvanced ? 16 : 0 }}
+                      onClick={() => updateBroadcastDraft('showAdvanced', !broadcastDraft.showAdvanced)}
+                    >
+                      {broadcastDraft.showAdvanced ? 'Скрыть настройки' : 'Расширенные настройки'}
+                    </button>
+
+                    {broadcastDraft.showAdvanced ? (
+                      <div className="settings-grid two-columns">
+                        <label className="field-block">
+                          <span className="field-label">Сообщений на номер</span>
+                          <input
+                            className="settings-input"
+                            type="text"
+                            value={broadcastDraft.messagesPerNumber}
+                            onChange={(event) => updateBroadcastDraft('messagesPerNumber', event.target.value)}
+                          />
+                        </label>
+                        <label className="field-block">
+                          <span className="field-label">Мин. слов</span>
+                          <input
+                            className="settings-input"
+                            type="text"
+                            value={broadcastDraft.minimumWords}
+                            onChange={(event) => updateBroadcastDraft('minimumWords', event.target.value)}
+                          />
+                        </label>
+                        <label className="field-block">
+                          <span className="field-label">Интервал от, сек</span>
+                          <input
+                            className="settings-input"
+                            type="text"
+                            value={broadcastDraft.intervalMinSec}
+                            onChange={(event) => updateBroadcastDraft('intervalMinSec', event.target.value)}
+                          />
+                        </label>
+                        <label className="field-block">
+                          <span className="field-label">Интервал до, сек</span>
+                          <input
+                            className="settings-input"
+                            type="text"
+                            value={broadcastDraft.intervalMaxSec}
+                            onChange={(event) => updateBroadcastDraft('intervalMaxSec', event.target.value)}
+                          />
+                        </label>
+                        <label className="field-block">
+                          <span className="field-label">Набор от, сек</span>
+                          <input
+                            className="settings-input"
+                            type="text"
+                            value={broadcastDraft.typingMinSec}
+                            onChange={(event) => updateBroadcastDraft('typingMinSec', event.target.value)}
+                          />
+                        </label>
+                        <label className="field-block">
+                          <span className="field-label">Набор до, сек</span>
+                          <input
+                            className="settings-input"
+                            type="text"
+                            value={broadcastDraft.typingMaxSec}
+                            onChange={(event) => updateBroadcastDraft('typingMaxSec', event.target.value)}
+                          />
+                        </label>
+                        <label className="field-block">
+                          <span className="field-label">Повторы при ошибке</span>
+                          <input
+                            className="settings-input"
+                            type="text"
+                            value={broadcastDraft.retryAttempts}
+                            onChange={(event) => updateBroadcastDraft('retryAttempts', event.target.value)}
+                          />
+                        </label>
+                        <label className="field-block">
+                          <span className="field-label">Стоп после ошибок</span>
+                          <input
+                            className="settings-input"
+                            type="text"
+                            value={broadcastDraft.stopAfterErrors}
+                            onChange={(event) => updateBroadcastDraft('stopAfterErrors', event.target.value)}
+                          />
+                        </label>
+                      </div>
+                    ) : null}
+                  </section>
+
+                  {/* Actions */}
                   <section className="settings-card">
                     <div className="settings-card-head">
-                      <h3>5. Запуск</h3>
-                      <p>Здесь останутся запуск, пауза, продолжение и текущее состояние рассылки.</p>
-                    </div>
-
-                    <div className="summary-stack compact-summary">
-                      <div className="summary-row">
-                        <span>Аккаунты</span>
-                        <strong>{selectedBroadcastAccounts.length}</strong>
-                      </div>
-                      <div className="summary-row">
-                        <span>Номера</span>
-                        <strong>{shortPath(broadcastDraft.recipientsFilePath)}</strong>
-                      </div>
-                      <div className="summary-row">
-                        <span>Текст</span>
-                        <strong>{broadcastDraft.spintaxTemplate.trim() ? 'Заполнен' : 'Не заполнен'}</strong>
-                      </div>
-                      <div className="summary-row">
-                        <span>Сообщений на номер</span>
-                        <strong>{broadcastDraft.messagesPerNumber}</strong>
-                      </div>
+                      <h3>Запуск рассылки</h3>
+                      <p>Выбрано аккаунтов: {selectedBroadcastAccounts.length}, файл: {shortPath(broadcastDraft.recipientsFilePath)}</p>
                     </div>
 
                     <div className="broadcast-run-controls">
                       <button
                         className="primary-run-button"
                         type="button"
-                        onClick={() =>
-                          updateBroadcastDraft(
-                            'draftStatus',
-                            'Запуск ещё переносится в v2. На этом этапе готов уже сам экран и состояние формы.',
-                          )
-                        }
+                        onClick={() => updateBroadcastDraft('draftStatus', 'Функция запуска находится в разработке.')}
                       >
-                        Старт
+                        Запустить рассылку
                       </button>
 
                       <div className="broadcast-run-secondary-actions">
                         <button className="secondary-button" type="button" disabled>
                           Пауза
                         </button>
-                        <button className="secondary-button" type="button" disabled>
-                          Продолжить запуск
-                        </button>
                         <button className="danger-button" type="button" disabled>
-                          Стоп
+                          Остановить
                         </button>
                       </div>
                     </div>
@@ -1380,44 +1249,31 @@ export function App() {
               </section>
             ) : null}
 
+            {/* Warmup Tab - Simplified */}
             {activeTab === 'warmup' ? (
-              <section className="accounts-main-panel surface">
+              <section className="accounts-main-panel">
                 <div className="broadcast-panel">
                   <section className="settings-card broadcast-intro-card">
                     <h2 className="section-title">Прогрев</h2>
                     <p className="section-subtitle">
-                      Короткие рандомные сообщения для мягкого прогрева WhatsApp-аккаунтов.
+                      Автоматический прогрев аккаунтов короткими сообщениями
                     </p>
                     {warmupDraft.draftStatus ? (
                       <p className="broadcast-draft-status">{warmupDraft.draftStatus}</p>
                     ) : null}
                   </section>
 
+                  {/* Account Selection */}
                   <section className="settings-card">
                     <div className="settings-card-head">
-                      <h3>1. Аккаунты прогрева</h3>
-                      <p>Отметь аккаунты, которые будут отправлять короткие сообщения для прогрева.</p>
+                      <h3>Аккаунты для прогрева</h3>
+                      <p>Выберите аккаунты</p>
                     </div>
-
-                    <div className="settings-grid two-columns">
-                      <label className="field-block span-two">
-                        <span className="field-label">Название запуска</span>
-                        <input
-                          className="settings-input"
-                          type="text"
-                          value={warmupDraft.campaignName}
-                          onChange={(event) => updateWarmupDraft('campaignName', event.target.value)}
-                        />
-                      </label>
-                    </div>
-
-                    <p className="broadcast-selected-note">Сейчас выбрано: {selectedWarmupAccountsLabel}</p>
 
                     {snapshot?.accounts.length ? (
                       <div className="checkbox-list">
                         {snapshot.accounts.map((account) => {
                           const checked = warmupDraft.selectedAccountIds.includes(account.id)
-
                           return (
                             <label
                               key={account.id}
@@ -1429,16 +1285,13 @@ export function App() {
                                 checked={checked}
                                 onChange={() => toggleWarmupAccount(account.id)}
                               />
-
                               <div className="avatar" style={{ background: avatarGradientForAccount(account.id) }}>
                                 {initialsForAccount(account.displayName)}
                               </div>
-
                               <div className="checkbox-copy">
                                 <strong className="checkbox-title">{account.displayName}</strong>
                                 <span className="checkbox-description">{account.phone}</span>
                               </div>
-
                               <span className={`account-presence ${toneClassForStatus(account.status)}`}>
                                 {labelForStatus(account.status)}
                               </span>
@@ -1448,165 +1301,122 @@ export function App() {
                       </div>
                     ) : (
                       <div className="summary-note">
-                        <p>Нет подключённых аккаунтов. Сначала добавь хотя бы один аккаунт слева.</p>
+                        <p>Нет подключенных аккаунтов</p>
                       </div>
                     )}
                   </section>
 
+                  {/* Recipients */}
                   <section className="settings-card">
                     <div className="settings-card-head">
-                      <h3>2. Файл с номерами</h3>
-                      <p>TXT-файл с номерами, по которым будут идти короткие прогревочные сообщения.</p>
+                      <h3>Получатели</h3>
+                      <p>Файл с номерами для прогрева</p>
                     </div>
 
-                    <div className="settings-grid two-columns">
-                      <label className="field-block span-two">
-                        <span className="field-label">Путь к TXT-файлу с номерами</span>
-                        <input
-                          className="settings-input"
-                          type="text"
-                          value={warmupDraft.recipientsFilePath}
-                          placeholder="/Users/.../numbers.txt"
-                          onChange={(event) => updateWarmupDraft('recipientsFilePath', event.target.value)}
-                        />
-                      </label>
-
-                      <label className="checkbox-row checked span-two">
-                        <input
-                          className="checkbox-input"
-                          type="checkbox"
-                          checked={warmupDraft.markProcessedNumbers}
-                          onChange={() =>
-                            updateWarmupDraft('markProcessedNumbers', !warmupDraft.markProcessedNumbers)
-                          }
-                        />
-                        <div className="checkbox-copy">
-                          <strong className="checkbox-title">Помечать номер в TXT</strong>
-                          <span className="checkbox-description">
-                            После успешной отправки номер будет отмечен как обработанный.
-                          </span>
-                        </div>
-                      </label>
+                    <div className="field-block">
+                      <span className="field-label">Путь к файлу</span>
+                      <input
+                        className="settings-input"
+                        type="text"
+                        value={warmupDraft.recipientsFilePath}
+                        placeholder="/path/to/numbers.txt"
+                        onChange={(event) => updateWarmupDraft('recipientsFilePath', event.target.value)}
+                      />
                     </div>
                   </section>
 
+                  {/* Advanced Settings */}
                   <section className="settings-card">
-                    <div className="settings-card-head">
-                      <h3>3. Темп прогрева</h3>
-                      <p>Сообщения для прогрева короткие, поэтому диапазоны обычно мягче, чем у рассылки.</p>
-                    </div>
+                    <button
+                      className="secondary-button"
+                      style={{ marginBottom: warmupDraft.showAdvanced ? 16 : 0 }}
+                      onClick={() => updateWarmupDraft('showAdvanced', !warmupDraft.showAdvanced)}
+                    >
+                      {warmupDraft.showAdvanced ? 'Скрыть настройки' : 'Расширенные настройки'}
+                    </button>
 
-                    <div className="settings-grid three-columns">
-                      <label className="field-block">
-                        <span className="field-label">Сообщений на номер</span>
-                        <input
-                          className="settings-input"
-                          type="text"
-                          value={warmupDraft.messagesPerNumber}
-                          onChange={(event) => updateWarmupDraft('messagesPerNumber', event.target.value)}
-                        />
-                      </label>
-                      <label className="field-block">
-                        <span className="field-label">Набор текста от, сек</span>
-                        <input
-                          className="settings-input"
-                          type="text"
-                          value={warmupDraft.typingMinSec}
-                          onChange={(event) => updateWarmupDraft('typingMinSec', event.target.value)}
-                        />
-                      </label>
-                      <label className="field-block">
-                        <span className="field-label">Набор текста до, сек</span>
-                        <input
-                          className="settings-input"
-                          type="text"
-                          value={warmupDraft.typingMaxSec}
-                          onChange={(event) => updateWarmupDraft('typingMaxSec', event.target.value)}
-                        />
-                      </label>
-                      <label className="field-block">
-                        <span className="field-label">Интервал от, сек</span>
-                        <input
-                          className="settings-input"
-                          type="text"
-                          value={warmupDraft.intervalMinSec}
-                          onChange={(event) => updateWarmupDraft('intervalMinSec', event.target.value)}
-                        />
-                      </label>
-                      <label className="field-block">
-                        <span className="field-label">Интервал до, сек</span>
-                        <input
-                          className="settings-input"
-                          type="text"
-                          value={warmupDraft.intervalMaxSec}
-                          onChange={(event) => updateWarmupDraft('intervalMaxSec', event.target.value)}
-                        />
-                      </label>
-                      <label className="field-block">
-                        <span className="field-label">Повторы при ошибке</span>
-                        <input
-                          className="settings-input"
-                          type="text"
-                          value={warmupDraft.retryAttempts}
-                          onChange={(event) => updateWarmupDraft('retryAttempts', event.target.value)}
-                        />
-                      </label>
-                      <label className="field-block">
-                        <span className="field-label">Стоп после ошибок</span>
-                        <input
-                          className="settings-input"
-                          type="text"
-                          value={warmupDraft.stopAfterErrors}
-                          onChange={(event) => updateWarmupDraft('stopAfterErrors', event.target.value)}
-                        />
-                      </label>
-                    </div>
+                    {warmupDraft.showAdvanced ? (
+                      <div className="settings-grid two-columns">
+                        <label className="field-block">
+                          <span className="field-label">Сообщений на номер</span>
+                          <input
+                            className="settings-input"
+                            type="text"
+                            value={warmupDraft.messagesPerNumber}
+                            onChange={(event) => updateWarmupDraft('messagesPerNumber', event.target.value)}
+                          />
+                        </label>
+                        <label className="field-block">
+                          <span className="field-label">Интервал от, сек</span>
+                          <input
+                            className="settings-input"
+                            type="text"
+                            value={warmupDraft.intervalMinSec}
+                            onChange={(event) => updateWarmupDraft('intervalMinSec', event.target.value)}
+                          />
+                        </label>
+                        <label className="field-block">
+                          <span className="field-label">Интервал до, сек</span>
+                          <input
+                            className="settings-input"
+                            type="text"
+                            value={warmupDraft.intervalMaxSec}
+                            onChange={(event) => updateWarmupDraft('intervalMaxSec', event.target.value)}
+                          />
+                        </label>
+                        <label className="field-block">
+                          <span className="field-label">Набор от, сек</span>
+                          <input
+                            className="settings-input"
+                            type="text"
+                            value={warmupDraft.typingMinSec}
+                            onChange={(event) => updateWarmupDraft('typingMinSec', event.target.value)}
+                          />
+                        </label>
+                        <label className="field-block">
+                          <span className="field-label">Набор до, сек</span>
+                          <input
+                            className="settings-input"
+                            type="text"
+                            value={warmupDraft.typingMaxSec}
+                            onChange={(event) => updateWarmupDraft('typingMaxSec', event.target.value)}
+                          />
+                        </label>
+                        <label className="field-block">
+                          <span className="field-label">Стоп после ошибок</span>
+                          <input
+                            className="settings-input"
+                            type="text"
+                            value={warmupDraft.stopAfterErrors}
+                            onChange={(event) => updateWarmupDraft('stopAfterErrors', event.target.value)}
+                          />
+                        </label>
+                      </div>
+                    ) : null}
                   </section>
 
+                  {/* Actions */}
                   <section className="settings-card">
                     <div className="settings-card-head">
-                      <h3>4. Запуск</h3>
-                      <p>Этот блок уже повторяет структуру v1, а сам движок запуска перенесём следующим шагом.</p>
-                    </div>
-
-                    <div className="summary-stack compact-summary">
-                      <div className="summary-row">
-                        <span>Аккаунты</span>
-                        <strong>{selectedWarmupAccounts.length}</strong>
-                      </div>
-                      <div className="summary-row">
-                        <span>Номера</span>
-                        <strong>{shortPath(warmupDraft.recipientsFilePath)}</strong>
-                      </div>
-                      <div className="summary-row">
-                        <span>Сообщений на номер</span>
-                        <strong>{warmupDraft.messagesPerNumber}</strong>
-                      </div>
+                      <h3>Запуск прогрева</h3>
+                      <p>Выбрано аккаунтов: {selectedWarmupAccounts.length}</p>
                     </div>
 
                     <div className="broadcast-run-controls">
                       <button
                         className="primary-run-button"
                         type="button"
-                        onClick={() =>
-                          updateWarmupDraft(
-                            'draftStatus',
-                            'Боевой запуск прогрева ещё переносится в v2. На этом этапе уже готов экран и состояние.',
-                          )
-                        }
+                        onClick={() => updateWarmupDraft('draftStatus', 'Функция запуска находится в разработке.')}
                       >
-                        Старт
+                        Запустить прогрев
                       </button>
 
                       <div className="broadcast-run-secondary-actions">
                         <button className="secondary-button" type="button" disabled>
                           Пауза
                         </button>
-                        <button className="secondary-button" type="button" disabled>
-                          Продолжить запуск
-                        </button>
                         <button className="danger-button" type="button" disabled>
-                          Стоп
+                          Остановить
                         </button>
                       </div>
                     </div>
@@ -1615,25 +1425,21 @@ export function App() {
               </section>
             ) : null}
 
+            {/* Checker Tab */}
             {activeTab === 'checker' ? (
-              <section className="accounts-main-panel surface">
+              <section className="accounts-main-panel">
                 {selectedAccount ? (
-                  <div className="settings-grid two-columns checker-grid">
+                  <div className="checker-grid">
                     <div className="settings-card">
-                      <div className="section-header">
-                        <div>
-                          <h3 className="section-title">Чекер номеров</h3>
-                          <p className="section-subtitle">
-                            Проверка через аккаунт {selectedAccount.displayName}
-                          </p>
-                        </div>
-                        <span className="count-pill soft">{selectedAccount.phone}</span>
+                      <div className="settings-card-head">
+                        <h3>Проверка номеров</h3>
+                        <p>Аккаунт: {selectedAccount.displayName}</p>
                       </div>
 
                       <textarea
-                        className="composer-input checker-input"
+                        className="settings-textarea checker-input"
                         value={checkerInput}
-                        placeholder="Каждый номер с новой строки или через запятую"
+                        placeholder="Введите номера (каждый с новой строки или через запятую)"
                         disabled={checkerBusy || selectedAccount.source !== 'v2-runtime'}
                         onChange={(event) => setCheckerInput(event.target.value)}
                       />
@@ -1644,7 +1450,7 @@ export function App() {
                           disabled={checkerBusy || selectedAccount.source !== 'v2-runtime'}
                           onClick={() => void runNumberCheck()}
                         >
-                          {checkerBusy ? 'Проверяем...' : 'Проверить номера'}
+                          {checkerBusy ? 'Проверяем...' : 'Проверить'}
                         </button>
                       </div>
 
@@ -1652,11 +1458,9 @@ export function App() {
                     </div>
 
                     <div className="settings-card">
-                      <div className="section-header">
-                        <div>
-                          <h3 className="section-title">Результаты</h3>
-                          <p className="section-subtitle">Последняя проверка выбранного аккаунта</p>
-                        </div>
+                      <div className="settings-card-head">
+                        <h3>Результаты</h3>
+                        <p>Последняя проверка</p>
                       </div>
 
                       <div className="settings-grid two-columns">
@@ -1682,7 +1486,7 @@ export function App() {
                                       ? item.resultJid
                                         ? `WhatsApp: ${item.resultJid}`
                                         : 'Есть в WhatsApp'
-                                      : 'Не найден в WhatsApp'}
+                                      : 'Не найден'}
                                   </p>
                                 </div>
                                 <span className={item.exists ? 'count-pill' : 'count-pill soft'}>
@@ -1692,51 +1496,52 @@ export function App() {
                             ))}
                           </div>
                         ) : (
-                          <div className="search-empty">Для этой проверки пока нет результатов.</div>
+                          <div className="search-empty">Нет результатов</div>
                         )
                       ) : (
-                        <div className="search-empty">Результаты проверки появятся здесь.</div>
+                        <div className="search-empty">Результаты появятся здесь</div>
                       )}
                     </div>
                   </div>
                 ) : (
                   <div className="settings-card">
                     <div className="settings-card-head">
-                      <h3>Нет выбранного аккаунта</h3>
-                      <p>Сначала выбери аккаунт слева, и затем можно будет запускать проверку.</p>
+                      <h3>Выберите аккаунт</h3>
+                      <p>Для проверки номеров необходимо выбрать аккаунт в боковой панели.</p>
                     </div>
                   </div>
                 )}
               </section>
             ) : null}
 
+            {/* History Tab */}
             {activeTab === 'history' ? (
               <PlaceholderPanel
-                title="История запусков пока не перенесена"
-                body="Когда будут готовы рассылка и прогрев, сюда переедут run history и детали запусков."
+                title="История запусков"
+                body="Здесь будет отображаться история рассылок и прогревов."
               />
             ) : null}
           </div>
         </div>
       </div>
 
+      {/* QR Modal */}
       {pairingMode ? (
-        <div className="modal-backdrop">
-          <section className="add-account-modal surface">
+        <div className="modal-backdrop" onClick={closePairing}>
+          <section className="add-account-modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div>
-                <p className="eyebrow">Подключение</p>
                 <h2 className="modal-title">
                   {pairingMode.kind === 'add' ? 'Добавить аккаунт' : 'Перепривязать аккаунт'}
                 </h2>
                 <p className="modal-subtitle">
                   {pairingMode.kind === 'add'
-                    ? 'Новый аккаунт будет подключён через QR.'
-                    : `Аккаунт ${pairingMode.account.displayName} будет перепривязан через новый QR.`}
+                    ? 'Отсканируйте QR-код в WhatsApp'
+                    : `Аккаунт: ${pairingMode.account.displayName}`}
                 </p>
               </div>
 
-              <button className="refresh-button" onClick={closePairing}>
+              <button className="secondary-button" onClick={closePairing}>
                 Закрыть
               </button>
             </div>
@@ -1745,22 +1550,20 @@ export function App() {
               <div className="qr-stage">
                 {pairingQrImageUrl ? (
                   <div className="qr-frame">
-                    <img className="qr-image" src={pairingQrImageUrl} alt="QR код WhatsApp" />
+                    <img className="qr-image" src={pairingQrImageUrl} alt="QR код" />
                   </div>
                 ) : pairingQrMarkup ? (
                   <div
                     className="qr-frame"
-                    dangerouslySetInnerHTML={{
-                      __html: pairingQrMarkup
-                    }}
+                    dangerouslySetInnerHTML={{ __html: pairingQrMarkup }}
                   />
                 ) : (
                   <div className="qr-placeholder">
                     <div className="qr-spinner" />
                     <p className="qr-placeholder-title">
-                      {pairingSnapshot?.statusText ?? (pairingBusy ? 'Подготавливаем подключение' : 'Ждём QR')}
+                      {pairingSnapshot?.statusText ?? 'Подготовка...'}
                     </p>
-                    <p className="qr-placeholder-copy">Код подключения появится автоматически.</p>
+                    <p className="qr-placeholder-copy">QR-код появится автоматически</p>
                   </div>
                 )}
 
@@ -1779,14 +1582,12 @@ export function App() {
               <div className="qr-side">
                 <div className="settings-card">
                   <div className="settings-card-head">
-                    <h3>Прокси</h3>
-                    <p>Необязательно. Если укажешь прокси здесь, он будет использоваться уже при подключении.</p>
+                    <h3>Прокси (опционально)</h3>
                   </div>
-
                   <input
                     className="settings-input"
                     type="text"
-                    placeholder="http://user:pass@host:port или socks5://host:port"
+                    placeholder="http://user:pass@host:port"
                     value={pairingOptions.proxyUrl ?? ''}
                     disabled={Boolean(pairingLaunch)}
                     onChange={(event) =>
@@ -1802,32 +1603,28 @@ export function App() {
                   <p className="timer-label">Истекает через</p>
                   <div className="timer-value">
                     {countdownSeconds}
-                    <span>с</span>
+                    <span>сек</span>
                   </div>
                   <div className="timer-progress-track">
                     <div className="timer-progress-fill" style={{ width: `${progressWidth}%` }} />
                   </div>
-                  <p className="timer-caption">Код обновляется автоматически.</p>
+                  <p className="timer-caption">QR обновляется автоматически</p>
                 </div>
 
                 <div className="modal-notes">
-                  <p className="modal-note-title">
-                    {pairingMode.kind === 'add' ? 'Подключаем новый аккаунт' : 'Перепривязываем существующий аккаунт'}
-                  </p>
+                  <p className="modal-note-title">Инструкция</p>
                   <p className="modal-note-text">
-                    {pairingMode.kind === 'add'
-                      ? 'После успешного сканирования аккаунт должен появиться слева сразу, без рестарта.'
-                      : 'После успешного сканирования аккаунт вернётся в общий список и останется выбранным.'}
+                    Откройте WhatsApp на телефоне, перейдите в настройки и выберите "Связанные устройства". Нажмите "Привязать устройство" и отсканируйте QR-код.
                   </p>
                   {pairingSnapshot?.connection === 'close' && !pairingSnapshot.qrPayload ? (
-                    <p className="qr-placeholder-copy error">
+                    <p className="qr-placeholder-copy error" style={{ marginTop: 8 }}>
                       {pairingSnapshot.statusText}
                       {pairingSnapshot.lastDisconnectStatusCode
                         ? ` (код ${pairingSnapshot.lastDisconnectStatusCode})`
                         : ''}
                     </p>
                   ) : null}
-                  {pairingError ? <p className="qr-placeholder-copy error">{pairingError}</p> : null}
+                  {pairingError ? <p className="qr-placeholder-copy error" style={{ marginTop: 8 }}>{pairingError}</p> : null}
                 </div>
 
                 <div className="modal-actions">
@@ -1839,7 +1636,7 @@ export function App() {
                         : undefined
                     }
                   >
-                    Проверить сейчас
+                    Проверить статус
                   </button>
                 </div>
               </div>
