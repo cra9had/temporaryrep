@@ -12,7 +12,7 @@ import type {
   WorkspaceTabId
 } from './types'
 
-const tabTitles: Record<WorkspaceTabId, string> = {
+const tabLabels: Record<WorkspaceTabId, string> = {
   accounts: 'Аккаунты',
   dialogs: 'Диалоги',
   broadcast: 'Рассылка',
@@ -63,12 +63,11 @@ type WarmupDraftState = {
 
 function createBroadcastDraft(): BroadcastDraftState {
   return {
-    campaignName: 'Прогрев WhatsApp',
+    campaignName: '',
     selectedAccountIds: [],
     recipientsFilePath: '',
     markProcessedNumbers: true,
-    spintaxTemplate:
-      '{Здравствуйте|Добрый день|Привет}! {Подготовил|Собрал|Оставил} для вас {несколько вариантов|новое предложение|короткую информацию}. {Если интересно, отвечу подробнее|Если актуально, пришлю детали следующим сообщением|Если удобно, могу отправить подробности}.',
+    spintaxTemplate: '',
     messagesPerNumber: '1',
     minimumWords: '8',
     typingMinSec: '5',
@@ -79,15 +78,15 @@ function createBroadcastDraft(): BroadcastDraftState {
     stopAfterErrors: '5',
     randomFullMessages: true,
     useSpintax: true,
-    mixRuEnLetters: true,
+    mixRuEnLetters: false,
     ensureUniqueMessages: true,
-    draftStatus: 'Пока переносим UI и состояние. Боевой запуск следующим этапом.',
+    draftStatus: null,
   }
 }
 
 function createWarmupDraft(): WarmupDraftState {
   return {
-    campaignName: 'Прогрев WhatsApp',
+    campaignName: '',
     selectedAccountIds: [],
     recipientsFilePath: '',
     markProcessedNumbers: true,
@@ -98,29 +97,23 @@ function createWarmupDraft(): WarmupDraftState {
     intervalMaxSec: '35',
     retryAttempts: '1',
     stopAfterErrors: '5',
-    draftStatus: 'Короткие сообщения для прогрева генерируются автоматически. Боевой запуск перенесём следующим шагом.',
+    draftStatus: null,
   }
 }
 
-function toneClassForStatus(status: AccountSummary['status']) {
+function statusClass(status: AccountSummary['status']) {
   switch (status) {
-    case 'connected':
-      return 'status-ok'
-    case 'checking':
-      return 'status-warn'
-    default:
-      return 'status-cooldown'
+    case 'connected': return 'status-ok'
+    case 'checking': return 'status-warn'
+    default: return 'status-cooldown'
   }
 }
 
-function labelForStatus(status: AccountSummary['status']) {
+function statusLabel(status: AccountSummary['status']) {
   switch (status) {
-    case 'connected':
-      return 'Подключен'
-    case 'checking':
-      return 'Подключаем'
-    default:
-      return 'Неактивен'
+    case 'connected': return 'Подключен'
+    case 'checking': return 'Проверка'
+    default: return 'Неактивен'
   }
 }
 
@@ -128,7 +121,7 @@ function isManageableAccount(account: AccountSummary) {
   return account.source === 'v2-runtime'
 }
 
-function initialsForAccount(name: string) {
+function getInitials(name: string) {
   return name
     .split(/\s+/)
     .filter(Boolean)
@@ -137,50 +130,119 @@ function initialsForAccount(name: string) {
     .join('') || 'WA'
 }
 
-function avatarGradientForAccount(accountId: string) {
+function getAvatarGradient(id: string) {
   const gradients = [
-    'linear-gradient(135deg, #5c7abf, #88b1e8)',
-    'linear-gradient(135deg, #5f9877, #8bc79f)',
-    'linear-gradient(135deg, #88649f, #c69fe0)',
-    'linear-gradient(135deg, #8e7363, #ccb09d)'
+    'linear-gradient(135deg, #6366f1, #8b5cf6)',
+    'linear-gradient(135deg, #14b8a6, #22d3ee)',
+    'linear-gradient(135deg, #f59e0b, #fbbf24)',
+    'linear-gradient(135deg, #ec4899, #f472b6)'
   ]
-
-  const value = [...accountId].reduce((sum, char) => sum + char.charCodeAt(0), 0)
-  return gradients[value % gradients.length]
+  const hash = [...id].reduce((sum, char) => sum + char.charCodeAt(0), 0)
+  return gradients[hash % gradients.length]
 }
 
 function shortPath(input: string) {
   const trimmed = input.trim()
-  if (!trimmed) {
-    return 'Не выбран'
-  }
-
+  if (!trimmed) return 'Не выбран'
   const normalized = trimmed.replace(/\\/g, '/')
   const chunks = normalized.split('/').filter(Boolean)
   return chunks.at(-1) ?? trimmed
 }
 
-function PlaceholderPanel(props: { title: string; body: string }) {
+function getDesktopBridge() {
+  const bridge = window.whatsapprustV2
+  if (!bridge) throw new Error('Bridge не инициализирован.')
+  return bridge
+}
+
+// ===== COMPONENTS =====
+
+function AccountItem({ 
+  account, 
+  isActive, 
+  onClick 
+}: { 
+  account: AccountSummary
+  isActive: boolean
+  onClick: () => void 
+}) {
   return (
-    <section className="accounts-main-panel surface">
-      <div className="settings-card">
-        <div className="settings-card-head">
-          <h3>{props.title}</h3>
-          <p>{props.body}</p>
+    <button
+      className={`account-tile ${isActive ? 'active' : ''}`}
+      onClick={onClick}
+    >
+      <div className="avatar" style={{ background: getAvatarGradient(account.id) }}>
+        {getInitials(account.displayName)}
+      </div>
+      <div className="account-copy">
+        <strong className="account-title">{account.displayName}</strong>
+        <div className="account-secondary">
+          <span className="account-subtitle">{account.phone}</span>
+          <span className={`account-presence ${statusClass(account.status)}`}>
+            {statusLabel(account.status)}
+          </span>
         </div>
       </div>
-    </section>
+    </button>
   )
 }
 
-function getDesktopBridge() {
-  const bridge = window.whatsapprustV2
-  if (!bridge) {
-    throw new Error('Mock bridge не инициализирован.')
-  }
-
-  return bridge
+function EmptyState({ message }: { message: string }) {
+  return (
+    <div className="empty-state">
+      <p>{message}</p>
+    </div>
+  )
 }
+
+function FormField({ 
+  label, 
+  children, 
+  className = '' 
+}: { 
+  label: string
+  children: React.ReactNode
+  className?: string
+}) {
+  return (
+    <label className={`field-block ${className}`}>
+      <span className="field-label">{label}</span>
+      {children}
+    </label>
+  )
+}
+
+function CheckboxField({
+  checked,
+  onChange,
+  title,
+  description,
+  avatar
+}: {
+  checked: boolean
+  onChange: () => void
+  title: string
+  description?: string
+  avatar?: React.ReactNode
+}) {
+  return (
+    <label className={`checkbox-row ${checked ? 'checked' : ''} ${avatar ? 'account-checkbox' : ''}`}>
+      <input
+        className="checkbox-input"
+        type="checkbox"
+        checked={checked}
+        onChange={onChange}
+      />
+      {avatar}
+      <div className="checkbox-copy">
+        <strong className="checkbox-title">{title}</strong>
+        {description && <span className="checkbox-description">{description}</span>}
+      </div>
+    </label>
+  )
+}
+
+// ===== MAIN APP =====
 
 export function App() {
   const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null)
@@ -207,6 +269,7 @@ export function App() {
   const [pairingError, setPairingError] = useState<string | null>(null)
   const [pairingBusy, setPairingBusy] = useState(false)
   const [pairingQrMarkup, setPairingQrMarkup] = useState('')
+  
   const selectedAccountIdRef = useRef<string | null>(null)
   const selectedChatIdRef = useRef<string | null>(null)
   const refreshInFlightRef = useRef(false)
@@ -221,36 +284,25 @@ export function App() {
 
   const applySnapshot = (nextSnapshot: DashboardSnapshot) => {
     setSnapshot(nextSnapshot)
-
     const preferredAccountId = selectedAccountIdRef.current
     const resolvedAccount =
-      nextSnapshot.accounts.find((account) => account.id === preferredAccountId) ??
-      nextSnapshot.accounts[0] ??
-      null
-
+      nextSnapshot.accounts.find((a) => a.id === preferredAccountId) ??
+      nextSnapshot.accounts[0] ?? null
     const nextAccountId = resolvedAccount?.id ?? null
     setSelectedAccountId(nextAccountId)
 
     const preferredChatId = selectedChatIdRef.current
     const resolvedChat =
-      resolvedAccount?.chats.find((chat) => chat.id === preferredChatId) ??
-      resolvedAccount?.chats[0] ??
-      null
-
+      resolvedAccount?.chats.find((c) => c.id === preferredChatId) ??
+      resolvedAccount?.chats[0] ?? null
     setSelectedChatId(resolvedChat?.id ?? null)
   }
 
   const refreshSnapshot = async (options?: { showBusy?: boolean }) => {
-    if (refreshInFlightRef.current) {
-      return
-    }
-
+    if (refreshInFlightRef.current) return
     refreshInFlightRef.current = true
     const showBusy = options?.showBusy ?? false
-
-    if (showBusy) {
-      setIsRefreshing(true)
-    }
+    if (showBusy) setIsRefreshing(true)
 
     try {
       const bridge = getDesktopBridge()
@@ -258,36 +310,28 @@ export function App() {
       applySnapshot(nextSnapshot)
       setErrorMessage(null)
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Не удалось загрузить dashboard.')
+      setErrorMessage(error instanceof Error ? error.message : 'Не удалось загрузить данные.')
     } finally {
       refreshInFlightRef.current = false
-      if (showBusy) {
-        setIsRefreshing(false)
-      }
+      if (showBusy) setIsRefreshing(false)
     }
   }
 
   const readPairingSnapshot = async (slotId: string) => {
-    const nextSnapshot = await getDesktopBridge().getPairingSnapshot(slotId)
-    setPairingSnapshot(nextSnapshot)
-    setPairingBusy(nextSnapshot?.connection !== 'open')
-    return nextSnapshot
+    const next = await getDesktopBridge().getPairingSnapshot(slotId)
+    setPairingSnapshot(next)
+    setPairingBusy(next?.connection !== 'open')
+    return next
   }
 
   useEffect(() => {
     let cancelled = false
-
     const load = async () => {
       await refreshSnapshot()
-      if (cancelled) {
-        return
-      }
+      if (cancelled) return
     }
-
     void load()
-    return () => {
-      cancelled = true
-    }
+    return () => { cancelled = true }
   }, [])
 
   const refresh = async () => {
@@ -296,15 +340,13 @@ export function App() {
 
   const sendCurrentMessage = async () => {
     if (!selectedAccount || !selectedChat) {
-      setComposerStatus('Сначала выбери аккаунт и чат.')
+      setComposerStatus('Выберите аккаунт и чат.')
       return
     }
-
     if (!canSendInSelectedChat) {
       setComposerStatus('В этот чат отправка недоступна.')
       return
     }
-
     const text = composerText.trim()
     if (!text) {
       setComposerStatus('Введите текст сообщения.')
@@ -312,7 +354,7 @@ export function App() {
     }
 
     setComposerBusy(true)
-    setComposerStatus('Отправляем сообщение...')
+    setComposerStatus('Отправляем...')
 
     try {
       const result: SendMessageResult = await getDesktopBridge().sendMessage({
@@ -320,19 +362,15 @@ export function App() {
         chatJid: selectedChat.id,
         text,
       })
-
       if (result.status !== 'sent') {
-        const reason =
-          result.error ??
-          (result.skippedReason ? `Отправка пропущена: ${result.skippedReason}` : 'Сообщение не отправлено.')
+        const reason = result.error ?? result.skippedReason ?? 'Не удалось отправить.'
         throw new Error(reason)
       }
-
       setComposerText('')
-      setComposerStatus('Сообщение отправлено.')
+      setComposerStatus('Отправлено.')
       await refresh()
     } catch (error) {
-      setComposerStatus(error instanceof Error ? error.message : 'Не удалось отправить сообщение.')
+      setComposerStatus(error instanceof Error ? error.message : 'Ошибка отправки.')
     } finally {
       setComposerBusy(false)
     }
@@ -340,97 +378,76 @@ export function App() {
 
   const runNumberCheck = async () => {
     if (!selectedAccount) {
-      setCheckerStatus('Сначала выбери аккаунт слева.')
+      setCheckerStatus('Выберите аккаунт.')
       return
     }
-
     if (selectedAccount.source !== 'v2-runtime') {
       setCheckerStatus('Для этого аккаунта проверка недоступна.')
       return
     }
-
     const numbers = checkerInput
       .split(/[\n,;]+/g)
-      .map((value) => value.trim())
+      .map((v) => v.trim())
       .filter(Boolean)
-
     if (numbers.length === 0) {
-      setCheckerStatus('Добавь хотя бы один номер для проверки.')
+      setCheckerStatus('Добавьте хотя бы один номер.')
       return
     }
 
     setCheckerBusy(true)
-    setCheckerStatus('Проверяем номера...')
+    setCheckerStatus('Проверяем...')
 
     try {
       const result = await getDesktopBridge().runNumberCheck({
         accountId: selectedAccount.id,
         numbers,
       })
-
       setCheckerResult(result)
-
       if (result.status === 'ok') {
-        const foundCount = result.results.filter((item) => item.exists).length
-        setCheckerStatus(`Проверка завершена. Найдено: ${foundCount} из ${result.count}.`)
+        const found = result.results.filter((i) => i.exists).length
+        setCheckerStatus(`Найдено: ${found} из ${result.count}`)
       } else if (result.status === 'skipped') {
-        setCheckerStatus(
-          result.skippedReason ? `Проверка пропущена: ${result.skippedReason}` : 'Проверка была пропущена.',
-        )
+        setCheckerStatus(result.skippedReason ?? 'Проверка пропущена.')
       } else {
-        setCheckerStatus(result.error ?? 'Проверка завершилась с ошибкой.')
+        setCheckerStatus(result.error ?? 'Ошибка проверки.')
       }
     } catch (error) {
-      setCheckerStatus(error instanceof Error ? error.message : 'Не удалось выполнить проверку.')
+      setCheckerStatus(error instanceof Error ? error.message : 'Ошибка проверки.')
     } finally {
       setCheckerBusy(false)
     }
   }
 
   const toggleBroadcastAccount = (accountId: string) => {
-    setBroadcastDraft((current) => {
-      const selectedAccountIds = current.selectedAccountIds.includes(accountId)
-        ? current.selectedAccountIds.filter((item) => item !== accountId)
-        : [...current.selectedAccountIds, accountId]
-
-      return {
-        ...current,
-        selectedAccountIds,
-      }
-    })
+    setBroadcastDraft((curr) => ({
+      ...curr,
+      selectedAccountIds: curr.selectedAccountIds.includes(accountId)
+        ? curr.selectedAccountIds.filter((id) => id !== accountId)
+        : [...curr.selectedAccountIds, accountId],
+    }))
   }
 
   const updateBroadcastDraft = <K extends keyof BroadcastDraftState>(
     key: K,
-    value: BroadcastDraftState[K],
+    value: BroadcastDraftState[K]
   ) => {
-    setBroadcastDraft((current) => ({
-      ...current,
-      [key]: value,
-    }))
+    setBroadcastDraft((curr) => ({ ...curr, [key]: value }))
   }
 
   const toggleWarmupAccount = (accountId: string) => {
-    setWarmupDraft((current) => {
-      const selectedAccountIds = current.selectedAccountIds.includes(accountId)
-        ? current.selectedAccountIds.filter((item) => item !== accountId)
-        : [...current.selectedAccountIds, accountId]
-
-      return {
-        ...current,
-        selectedAccountIds,
-      }
-    })
+    setWarmupDraft((curr) => ({
+      ...curr,
+      selectedAccountIds: curr.selectedAccountIds.includes(accountId)
+        ? curr.selectedAccountIds.filter((id) => id !== accountId)
+        : [...curr.selectedAccountIds, accountId],
+    }))
   }
 
   const updateWarmupDraft = <K extends keyof WarmupDraftState>(
     key: K,
-    value: WarmupDraftState[K],
+    value: WarmupDraftState[K]
   ) => {
-    setWarmupDraft((current) => ({
-      ...current,
-      [key]: value,
-    }))
+    setWarmupDraft((curr) => ({ ...curr, [key]: value }))
   }
 
   const closePairing = () => {
@@ -464,82 +481,60 @@ export function App() {
   }
 
   useEffect(() => {
-    if (!pairingMode || pairingLaunch || pairingBusy) {
-      return
-    }
-
+    if (!pairingMode || pairingLaunch || pairingBusy) return
     let cancelled = false
 
     const start = async () => {
       setPairingBusy(true)
       setPairingError(null)
-
       try {
         const launch =
           pairingMode.kind === 'add'
             ? await getDesktopBridge().startPairing(pairingOptions)
             : await getDesktopBridge().startRelink(pairingMode.account.id, pairingOptions)
-
         if (!cancelled) {
           setPairingLaunch(launch)
           await readPairingSnapshot(launch.slotId)
         }
       } catch (error) {
         if (!cancelled) {
-          setPairingError(error instanceof Error ? error.message : 'Не удалось запустить подключение.')
+          setPairingError(error instanceof Error ? error.message : 'Ошибка подключения.')
           setPairingBusy(false)
         }
       }
     }
 
     void start()
-    return () => {
-      cancelled = true
-    }
+    return () => { cancelled = true }
   }, [pairingMode, pairingLaunch, pairingBusy, pairingOptions])
 
   useEffect(() => {
-    if (!pairingLaunch?.slotId) {
-      return
-    }
-
+    if (!pairingLaunch?.slotId) return
     let cancelled = false
     const timer = setInterval(() => {
       void (async () => {
         try {
-          const nextSnapshot = await getDesktopBridge().getPairingSnapshot(pairingLaunch.slotId)
-          if (cancelled) {
-            return
-          }
-
-          setPairingSnapshot(nextSnapshot)
-          setPairingBusy(nextSnapshot?.connection !== 'open')
-
-          if (nextSnapshot?.connection === 'open') {
+          const next = await getDesktopBridge().getPairingSnapshot(pairingLaunch.slotId)
+          if (cancelled) return
+          setPairingSnapshot(next)
+          setPairingBusy(next?.connection !== 'open')
+          if (next?.connection === 'open') {
             await refresh()
             if (pairingMode?.kind === 'relink') {
               setSelectedAccountId(pairingMode.account.id)
             }
             setTimeout(() => {
-              if (!cancelled) {
-                closePairing()
-              }
+              if (!cancelled) closePairing()
             }, 700)
           }
         } catch (error) {
           if (!cancelled) {
-            setPairingError(
-              error instanceof Error ? error.message : 'Не удалось обновить состояние подключения.',
-            )
+            setPairingError(error instanceof Error ? error.message : 'Ошибка обновления.')
           }
         }
       })()
     }, 1000)
-
-    return () => {
-      cancelled = true
-      clearInterval(timer)
-    }
+    return () => { cancelled = true; clearInterval(timer) }
   }, [pairingLaunch?.slotId, pairingMode])
 
   useEffect(() => {
@@ -547,116 +542,68 @@ export function App() {
       setPairingQrMarkup('')
       return
     }
-
     let cancelled = false
-
     void QRCode.toString(pairingSnapshot.qrPayload, {
       type: 'svg',
       errorCorrectionLevel: 'M',
       margin: 2,
-      color: {
-        dark: '#111111',
-        light: '#ffffff'
-      },
-      width: 320
+      color: { dark: '#1a1d21', light: '#ffffff' },
+      width: 200
+    }).then((svg) => {
+      if (!cancelled) setPairingQrMarkup(svg)
+    }).catch((error) => {
+      if (!cancelled) setPairingError(error instanceof Error ? error.message : 'Ошибка QR.')
     })
-      .then((svg) => {
-        if (!cancelled) {
-          setPairingQrMarkup(svg)
-        }
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setPairingError(error instanceof Error ? error.message : 'Не удалось отрисовать QR.')
-        }
-      })
-
-    return () => {
-      cancelled = true
-    }
+    return () => { cancelled = true }
   }, [pairingSnapshot?.qrPayload])
 
   const pairingQrImageUrl = useMemo(() => {
-    if (!pairingSnapshot?.qrPngDataUrl) {
-      return null
-    }
-
-    return pairingSnapshot.qrPngDataUrl
+    return pairingSnapshot?.qrPngDataUrl ?? null
   }, [pairingSnapshot?.qrPngDataUrl])
 
-  const selectedAccount =
-    snapshot?.accounts.find((account) => account.id === selectedAccountId) ?? snapshot?.accounts[0] ?? null
-  const normalizedChatSearchQuery = chatSearchQuery.trim().toLowerCase()
+  // Derived state
+  const selectedAccount = snapshot?.accounts.find((a) => a.id === selectedAccountId) ?? snapshot?.accounts[0] ?? null
+  const normalizedSearch = chatSearchQuery.trim().toLowerCase()
   const visibleChats = selectedAccount
-    ? selectedAccount.chats.filter((chat) => {
-        if (!normalizedChatSearchQuery) {
-          return true
-        }
-        const haystack = `${chat.title} ${chat.preview} ${chat.metaLabel}`.toLowerCase()
-        return haystack.includes(normalizedChatSearchQuery)
+    ? selectedAccount.chats.filter((c) => {
+        if (!normalizedSearch) return true
+        const haystack = `${c.title} ${c.preview} ${c.metaLabel}`.toLowerCase()
+        return haystack.includes(normalizedSearch)
       })
     : []
-  const selectedChat = visibleChats.find((chat) => chat.id === selectedChatId) ?? visibleChats[0] ?? null
+  const selectedChat = visibleChats.find((c) => c.id === selectedChatId) ?? visibleChats[0] ?? null
   const canSendInSelectedChat = Boolean(
     selectedAccount &&
-      selectedChat &&
-      selectedAccount.source === 'v2-runtime' &&
-      selectedChat.id.includes('@'),
+    selectedChat &&
+    selectedAccount.source === 'v2-runtime' &&
+    selectedChat.id.includes('@')
   )
 
   const connectedAccounts = snapshot?.counts.connected ?? 0
   const totalAccounts = snapshot?.counts.total ?? 0
-  const activeTabDescription =
-    snapshot?.tabs.find((tab) => tab.id === activeTab)?.description ?? ''
-  const accountAvatarText = selectedAccount ? initialsForAccount(selectedAccount.displayName) : 'WA'
-  const accountAvatarColor = selectedAccount
-    ? avatarGradientForAccount(selectedAccount.id)
-    : 'linear-gradient(135deg, #dbe8df, #bfd3c3)'
-  const countdownSeconds =
-    pairingSnapshot?.qrExpiresAtMs != null
-      ? Math.max(0, Math.ceil((pairingSnapshot.qrExpiresAtMs - Date.now()) / 1000))
-      : 0
-  const progressWidth =
-    pairingSnapshot?.qrExpiresInMs && countdownSeconds
-      ? Math.max(
-          0,
-          Math.min(100, Math.round((countdownSeconds * 100) / Math.ceil(pairingSnapshot.qrExpiresInMs / 1000))),
-        )
-      : 0
-  const checkerFoundCount = checkerResult?.results.filter((item) => item.exists).length ?? 0
-  const checkerMissingCount = checkerResult?.results.filter((item) => !item.exists).length ?? 0
-  const selectedBroadcastAccounts = (snapshot?.accounts ?? []).filter((account) =>
-    broadcastDraft.selectedAccountIds.includes(account.id),
+  const countdownSeconds = pairingSnapshot?.qrExpiresAtMs != null
+    ? Math.max(0, Math.ceil((pairingSnapshot.qrExpiresAtMs - Date.now()) / 1000))
+    : 0
+  const progressWidth = pairingSnapshot?.qrExpiresInMs && countdownSeconds
+    ? Math.max(0, Math.min(100, Math.round((countdownSeconds * 100) / Math.ceil(pairingSnapshot.qrExpiresInMs / 1000))))
+    : 0
+
+  const selectedBroadcastAccounts = (snapshot?.accounts ?? []).filter((a) =>
+    broadcastDraft.selectedAccountIds.includes(a.id)
   )
-  const selectedWarmupAccounts = (snapshot?.accounts ?? []).filter((account) =>
-    warmupDraft.selectedAccountIds.includes(account.id),
+  const selectedWarmupAccounts = (snapshot?.accounts ?? []).filter((a) =>
+    warmupDraft.selectedAccountIds.includes(a.id)
   )
-  const selectedBroadcastAccountsLabel =
-    selectedBroadcastAccounts.length === 0
-      ? 'Не выбраны'
-      : selectedBroadcastAccounts.length <= 2
-        ? selectedBroadcastAccounts.map((account) => account.displayName).join(', ')
-        : `${selectedBroadcastAccounts
-            .slice(0, 2)
-            .map((account) => account.displayName)
-            .join(', ')}, и ещё ${selectedBroadcastAccounts.length - 2}`;
-  const selectedWarmupAccountsLabel =
-    selectedWarmupAccounts.length === 0
-      ? 'Не выбраны'
-      : selectedWarmupAccounts.length <= 2
-        ? selectedWarmupAccounts.map((account) => account.displayName).join(', ')
-        : `${selectedWarmupAccounts
-            .slice(0, 2)
-            .map((account) => account.displayName)
-            .join(', ')}, и ещё ${selectedWarmupAccounts.length - 2}`;
+
+  const checkerFoundCount = checkerResult?.results.filter((i) => i.exists).length ?? 0
+  const checkerMissingCount = checkerResult?.results.filter((i) => !i.exists).length ?? 0
 
   useEffect(() => {
     if (!selectedAccount) {
       setSelectedChatId(null)
       return
     }
-
-    const stillExists = selectedAccount.chats.some((chat) => chat.id === selectedChatId)
+    const stillExists = selectedAccount.chats.some((c) => c.id === selectedChatId)
     if (!stillExists) {
       setSelectedChatId(selectedAccount.chats[0]?.id ?? null)
     }
@@ -672,36 +619,18 @@ export function App() {
   }, [selectedAccount?.id])
 
   useEffect(() => {
-    if (!selectedAccount) {
-      return
-    }
-
-    setBroadcastDraft((current) => {
-      if (current.selectedAccountIds.length > 0) {
-        return current
-      }
-
-      return {
-        ...current,
-        selectedAccountIds: [selectedAccount.id],
-      }
+    if (!selectedAccount) return
+    setBroadcastDraft((curr) => {
+      if (curr.selectedAccountIds.length > 0) return curr
+      return { ...curr, selectedAccountIds: [selectedAccount.id] }
     })
   }, [selectedAccount?.id])
 
   useEffect(() => {
-    if (!selectedAccount) {
-      return
-    }
-
-    setWarmupDraft((current) => {
-      if (current.selectedAccountIds.length > 0) {
-        return current
-      }
-
-      return {
-        ...current,
-        selectedAccountIds: [selectedAccount.id],
-      }
+    if (!selectedAccount) return
+    setWarmupDraft((curr) => {
+      if (curr.selectedAccountIds.length > 0) return curr
+      return { ...curr, selectedAccountIds: [selectedAccount.id] }
     })
   }, [selectedAccount?.id])
 
@@ -709,71 +638,43 @@ export function App() {
     const timer = setInterval(() => {
       void refreshSnapshot()
     }, 2000)
-
-    return () => {
-      clearInterval(timer)
-    }
+    return () => clearInterval(timer)
   }, [])
 
   return (
     <div className="app-root">
       <div className="app-scene">
-        <div className="scene-glow scene-glow-left" />
-        <div className="scene-glow scene-glow-right" />
-        <div className="scene-glow scene-glow-bottom" />
-
         <div className="app-frame">
           <div className="desktop-shell">
-            <aside className="accounts-sidebar surface">
+            {/* Sidebar */}
+            <aside className="accounts-sidebar">
               <div className="sidebar-brand">
-                <p className="eyebrow">WhatsappRust</p>
+                <p className="eyebrow">WhatsApp Manager</p>
                 <div className="sidebar-headline">
                   <h1 className="sidebar-title">Аккаунты</h1>
-                  <span className="count-pill soft">{totalAccounts}</span>
+                  <span className="count-pill">{totalAccounts}</span>
                 </div>
-                <p className="sidebar-note">Подключенные аккаунты и их статус.</p>
               </div>
 
               <div className="accounts-stack">
                 {snapshot?.accounts.map((account) => (
-                  <button
+                  <AccountItem
                     key={account.id}
-                    className={account.id === selectedAccount?.id ? 'account-tile active' : 'account-tile'}
+                    account={account}
+                    isActive={account.id === selectedAccount?.id}
                     onClick={() => {
                       setSelectedAccountId(account.id)
                       setSelectedChatId(account.chats[0]?.id ?? null)
                     }}
-                  >
-                    <div
-                      className="avatar"
-                      style={{ background: avatarGradientForAccount(account.id) }}
-                    >
-                      {initialsForAccount(account.displayName)}
-                    </div>
-
-                    <div className="account-copy">
-                      <strong className="account-title">{account.displayName}</strong>
-                      <div className="account-secondary">
-                        <span className="account-subtitle">{account.phone}</span>
-                        <span className={`account-presence ${toneClassForStatus(account.status)}`}>
-                          {labelForStatus(account.status)}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="account-meta">
-                      <span className={`mini-status ${toneClassForStatus(account.status)}`} />
-                    </div>
-                  </button>
+                  />
                 ))}
               </div>
 
               <div className="accounts-actions">
                 <button className="add-account-button" onClick={openAddAccount}>
-                  <span>Добавить аккаунт</span>
+                  Добавить аккаунт
                 </button>
-
-                {selectedAccount ? (
+                {selectedAccount && (
                   <button
                     className="secondary-button sidebar-secondary-button"
                     disabled={!isManageableAccount(selectedAccount)}
@@ -781,20 +682,23 @@ export function App() {
                   >
                     Перепривязать
                   </button>
-                ) : null}
+                )}
               </div>
             </aside>
 
-            <header className="top-status-bar surface">
+            {/* Top bar */}
+            <header className="top-status-bar">
               <div className="top-status-copy">
                 <div className="top-status-identity">
-                  <div className="avatar large topbar-avatar" style={{ background: accountAvatarColor }}>
-                    {accountAvatarText}
+                  <div 
+                    className="avatar" 
+                    style={{ background: selectedAccount ? getAvatarGradient(selectedAccount.id) : '#e5e7eb' }}
+                  >
+                    {selectedAccount ? getInitials(selectedAccount.displayName) : '?'}
                   </div>
                   <div>
-                    <p className="eyebrow">Текущий аккаунт</p>
                     <h2 className="top-status-title">
-                      {selectedAccount?.displayName ?? 'Аккаунт не выбран'}
+                      {selectedAccount?.displayName ?? 'Выберите аккаунт'}
                     </h2>
                     <p className="top-status-subtitle">{selectedAccount?.phone ?? ''}</p>
                   </div>
@@ -804,12 +708,6 @@ export function App() {
               <div className="top-status-side">
                 <div className="top-status-summary">
                   <div className="top-status-summary-item">
-                    <span className="top-status-summary-label">Состояние</span>
-                    <strong className="top-status-summary-value">
-                      {connectedAccounts > 0 ? 'Подключено' : 'Неактивно'}
-                    </strong>
-                  </div>
-                  <div className="top-status-summary-item">
                     <span className="top-status-summary-label">Активно</span>
                     <strong className="top-status-summary-value">{connectedAccounts}</strong>
                   </div>
@@ -818,84 +716,47 @@ export function App() {
                     <strong className="top-status-summary-value">{totalAccounts}</strong>
                   </div>
                 </div>
-
                 <div className="top-status-actions">
-                  <button className="refresh-button" onClick={() => void refresh()} disabled={isRefreshing}>
-                    {isRefreshing ? 'Обновляем...' : 'Обновить'}
+                  <button 
+                    className="refresh-button" 
+                    onClick={() => void refresh()} 
+                    disabled={isRefreshing}
+                  >
+                    {isRefreshing ? 'Обновление...' : 'Обновить'}
                   </button>
-                  {selectedAccount ? (
-                    <button
-                      className="secondary-button"
-                      disabled={!isManageableAccount(selectedAccount)}
-                      onClick={() =>
-                        void getDesktopBridge().ensureAccount(selectedAccount.id).then(() => refresh())
-                      }
-                    >
-                      Поднять сессию
-                    </button>
-                  ) : null}
                 </div>
-
-                <p className="top-status-note">
-                  {connectedAccounts > 0
-                    ? `Подключено аккаунтов: ${connectedAccounts}`
-                    : 'Активных сессий нет'}
-                </p>
-                <p className="top-status-note">{activeTabDescription}</p>
               </div>
             </header>
 
-            <nav className="workspace-switch surface">
+            {/* Navigation tabs */}
+            <nav className="workspace-switch">
               {snapshot?.tabs.map((tab) => (
                 <button
                   key={tab.id}
-                  className={tab.id === activeTab ? 'workspace-tab active' : 'workspace-tab'}
+                  className={`workspace-tab ${tab.id === activeTab ? 'active' : ''}`}
                   onClick={() => setActiveTab(tab.id)}
                 >
-                  <span className="workspace-tab-title">{tabTitles[tab.id]}</span>
+                  <span className="workspace-tab-title">{tabLabels[tab.id]}</span>
                 </button>
               ))}
             </nav>
 
-            {activeTab === 'accounts' ? (
-              <section className="accounts-main-panel surface">
-                {errorMessage ? (
+            {/* ===== ACCOUNTS TAB ===== */}
+            {activeTab === 'accounts' && (
+              <section className="accounts-main-panel">
+                {errorMessage && (
                   <div className="settings-card">
                     <div className="settings-card-head">
-                      <h3>Не удалось загрузить данные</h3>
+                      <h3>Ошибка загрузки</h3>
                       <p>{errorMessage}</p>
                     </div>
                   </div>
-                ) : null}
+                )}
 
                 <div className="settings-card">
                   <div className="settings-card-head">
-                    <h3>v2: аккаунты, QR и relink</h3>
-                    <p>
-                      Это первый перенесённый модуль нового стека. Он уже работает через Node core и
-                      `packages/wa-gateway`.
-                    </p>
-                  </div>
-
-                  <div className="settings-grid two-columns">
-                    <div className="value-card">
-                      <span>Desktop</span>
-                      <strong>{snapshot?.summary.desktop ?? 'Electron + React'}</strong>
-                    </div>
-                    <div className="value-card">
-                      <span>Gateway</span>
-                      <strong>{snapshot?.summary.gateway ?? 'Baileys workspace package'}</strong>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="settings-card">
-                  <div className="settings-card-head">
-                    <h3>Выбранный аккаунт</h3>
-                    <p>
-                      Здесь будет рабочая зона сессии для нового Node-стека. Пока оставил только
-                      базовые действия.
-                    </p>
+                    <h3>Информация об аккаунте</h3>
+                    <p>Детали выбранного аккаунта и его статус подключения.</p>
                   </div>
 
                   {selectedAccount ? (
@@ -910,23 +771,20 @@ export function App() {
                       </div>
                       <div className="summary-row">
                         <span>Статус</span>
-                        <strong>{labelForStatus(selectedAccount.status)}</strong>
-                      </div>
-                      <div className="summary-row">
-                        <span>Источник</span>
-                        <strong>{selectedAccount.source}</strong>
+                        <strong>{statusLabel(selectedAccount.status)}</strong>
                       </div>
                     </div>
                   ) : (
-                    <p className="summary-note">Пока аккаунтов нет. Начни с кнопки «Добавить аккаунт».</p>
+                    <EmptyState message="Выберите аккаунт из списка слева" />
                   )}
                 </div>
               </section>
-      ) : null}
+            )}
 
-            {activeTab === 'dialogs' ? (
+            {/* ===== DIALOGS TAB ===== */}
+            {activeTab === 'dialogs' && (
               <>
-                <section className="chat-list-panel surface">
+                <section className="chat-list-panel">
                   {selectedAccount ? (
                     <>
                       <div className="section-header">
@@ -937,57 +795,52 @@ export function App() {
                         <span className="count-pill">{visibleChats.length}</span>
                       </div>
 
-                      <label className="search-box">
+                      <div className="search-box">
                         <input
                           className="search-input"
                           type="text"
                           value={chatSearchQuery}
-                          placeholder="Найти чат"
-                          onChange={(event) => setChatSearchQuery(event.target.value)}
+                          placeholder="Поиск..."
+                          onChange={(e) => setChatSearchQuery(e.target.value)}
                         />
-                      </label>
+                      </div>
 
                       <div className="chat-list">
                         {visibleChats.length === 0 ? (
-                          <div className="search-empty">По этому запросу ничего не найдено.</div>
+                          <div className="search-empty">Ничего не найдено</div>
                         ) : (
                           visibleChats.map((chat) => (
                             <button
                               key={chat.id}
-                              className={chat.id === selectedChat?.id ? 'chat-row active' : 'chat-row'}
+                              className={`chat-row ${chat.id === selectedChat?.id ? 'active' : ''}`}
                               onClick={() => setSelectedChatId(chat.id)}
                             >
                               <div className="avatar" style={{ background: chat.avatarColor }}>
                                 {chat.avatarText}
                               </div>
-
                               <div className="chat-copy">
                                 <div className="chat-topline">
                                   <strong className="chat-title">{chat.title}</strong>
                                   <span className="chat-time">{chat.timeLabel}</span>
                                 </div>
-                                <p className="chat-meta">{chat.metaLabel}</p>
                                 <p className="chat-preview">{chat.preview}</p>
                               </div>
-
-                              <div className="chat-side">
-                                {chat.unreadCount > 0 ? (
+                              {chat.unreadCount > 0 && (
+                                <div className="chat-side">
                                   <span className="count-pill">{chat.unreadCount}</span>
-                                ) : null}
-                              </div>
+                                </div>
+                              )}
                             </button>
                           ))
                         )}
                       </div>
                     </>
                   ) : (
-                    <div className="empty-state">
-                      <p>Нет выбранного аккаунта</p>
-                    </div>
+                    <EmptyState message="Выберите аккаунт" />
                   )}
                 </section>
 
-                <section className="chat-view-panel surface">
+                <section className="chat-view-panel">
                   {selectedAccount && selectedChat ? (
                     <>
                       <div className="chat-header">
@@ -1000,29 +853,19 @@ export function App() {
                             <p className="chat-header-meta">{selectedChat.metaLabel}</p>
                           </div>
                         </div>
-
-                        <div className="chat-header-side">
-                          <span className="status-chip compact">
-                            <span className="chip-label">Аккаунт</span>
-                            <strong>{selectedAccount.displayName}</strong>
-                          </span>
-                        </div>
                       </div>
 
                       <div className="messages-scroll">
                         <div className="day-divider">
                           <span>Сегодня</span>
                         </div>
-
                         {selectedChat.messages.map((message) => (
                           <article
                             key={message.id}
-                            className={message.fromMe ? 'message-row mine' : 'message-row'}
+                            className={`message-row ${message.fromMe ? 'mine' : ''}`}
                           >
-                            <div className={message.fromMe ? 'message-bubble mine' : 'message-bubble'}>
-                              {message.author ? (
-                                <p className="message-author">{message.author}</p>
-                              ) : null}
+                            <div className={`message-bubble ${message.fromMe ? 'mine' : ''}`}>
+                              {message.author && <p className="message-author">{message.author}</p>}
                               <p className="message-text">{message.text}</p>
                               <span className="message-time">{message.timeLabel}</span>
                             </div>
@@ -1034,20 +877,12 @@ export function App() {
                         <textarea
                           className="composer-input"
                           value={composerText}
-                          placeholder={
-                            !selectedAccount
-                              ? 'Сначала выбери аккаунт'
-                              : !selectedChat
-                                ? 'Сначала выбери чат'
-                                : !canSendInSelectedChat
-                                  ? 'В этот чат отправка недоступна'
-                                  : 'Введите сообщение'
-                          }
+                          placeholder={canSendInSelectedChat ? 'Введите сообщение...' : 'Отправка недоступна'}
                           disabled={composerBusy || !canSendInSelectedChat}
-                          onChange={(event) => setComposerText(event.target.value)}
-                          onKeyDown={(event) => {
-                            if (event.key === 'Enter' && !event.shiftKey && canSendInSelectedChat) {
-                              event.preventDefault()
+                          onChange={(e) => setComposerText(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.shiftKey && canSendInSelectedChat) {
+                              e.preventDefault()
                               void sendCurrentMessage()
                             }
                           }}
@@ -1057,277 +892,213 @@ export function App() {
                           disabled={composerBusy || !canSendInSelectedChat || !composerText.trim()}
                           onClick={() => void sendCurrentMessage()}
                         >
-                          {composerBusy ? 'Отправляем...' : 'Отправить'}
+                          {composerBusy ? 'Отправка...' : 'Отправить'}
                         </button>
                       </div>
-
-                      {composerStatus ? (
-                        <p className="composer-status">{composerStatus}</p>
-                      ) : !canSendInSelectedChat ? (
-                        <p className="composer-status">В служебные и пустые чаты отправка отключена.</p>
-                      ) : null}
+                      {composerStatus && <p className="composer-status">{composerStatus}</p>}
                     </>
                   ) : (
-                    <div className="empty-state">
-                      <p>Нет выбранного чата</p>
-                    </div>
+                    <EmptyState message="Выберите чат" />
                   )}
                 </section>
               </>
-            ) : null}
+            )}
 
-            {activeTab === 'broadcast' ? (
-              <section className="accounts-main-panel surface">
+            {/* ===== BROADCAST TAB ===== */}
+            {activeTab === 'broadcast' && (
+              <section className="accounts-main-panel">
                 <div className="broadcast-panel">
-                  <section className="settings-card broadcast-intro-card">
+                  <div className="broadcast-intro-card">
                     <h2 className="section-title">Рассылка</h2>
                     <p className="section-subtitle">
-                      Выбери аккаунты, файл с номерами, задай текст и темп отправки. Следующим этапом сюда
-                      переедет и боевой запуск.
+                      Массовая отправка сообщений по списку номеров
                     </p>
-                    {broadcastDraft.draftStatus ? (
+                    {broadcastDraft.draftStatus && (
                       <p className="broadcast-draft-status">{broadcastDraft.draftStatus}</p>
-                    ) : null}
-                  </section>
+                    )}
+                  </div>
 
-                  <section className="settings-card">
+                  {/* Step 1: Accounts */}
+                  <div className="settings-card">
                     <div className="settings-card-head">
-                      <h3>1. Аккаунты отправки</h3>
-                      <p>Отметь аккаунты, которые будут использоваться в этой рассылке.</p>
+                      <h3>Аккаунты</h3>
+                      <p>Выберите аккаунты для рассылки</p>
                     </div>
 
-                    <div className="settings-grid two-columns">
-                      <label className="field-block span-two">
-                        <span className="field-label">Название рассылки</span>
-                        <input
-                          className="settings-input"
-                          type="text"
-                          value={broadcastDraft.campaignName}
-                          placeholder="Например: Прогрев новых чатов"
-                          onChange={(event) => updateBroadcastDraft('campaignName', event.target.value)}
-                        />
-                      </label>
-                    </div>
-
-                    <p className="broadcast-selected-note">Сейчас выбрано: {selectedBroadcastAccountsLabel}</p>
+                    <FormField label="Название рассылки" className="span-two">
+                      <input
+                        className="settings-input"
+                        type="text"
+                        value={broadcastDraft.campaignName}
+                        placeholder="Например: Акция декабрь"
+                        onChange={(e) => updateBroadcastDraft('campaignName', e.target.value)}
+                      />
+                    </FormField>
 
                     {snapshot?.accounts.length ? (
                       <div className="checkbox-list">
-                        {snapshot.accounts.map((account) => {
-                          const checked = broadcastDraft.selectedAccountIds.includes(account.id)
-
-                          return (
-                            <label
-                              key={account.id}
-                              className={checked ? 'checkbox-row account-checkbox checked' : 'checkbox-row account-checkbox'}
-                            >
-                              <input
-                                className="checkbox-input"
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() => toggleBroadcastAccount(account.id)}
-                              />
-
-                              <div className="avatar" style={{ background: avatarGradientForAccount(account.id) }}>
-                                {initialsForAccount(account.displayName)}
+                        {snapshot.accounts.map((account) => (
+                          <CheckboxField
+                            key={account.id}
+                            checked={broadcastDraft.selectedAccountIds.includes(account.id)}
+                            onChange={() => toggleBroadcastAccount(account.id)}
+                            title={account.displayName}
+                            description={account.phone}
+                            avatar={
+                              <div className="avatar" style={{ background: getAvatarGradient(account.id) }}>
+                                {getInitials(account.displayName)}
                               </div>
-
-                              <div className="checkbox-copy">
-                                <strong className="checkbox-title">{account.displayName}</strong>
-                                <span className="checkbox-description">{account.phone}</span>
-                              </div>
-
-                              <span className={`account-presence ${toneClassForStatus(account.status)}`}>
-                                {labelForStatus(account.status)}
-                              </span>
-                            </label>
-                          )
-                        })}
+                            }
+                          />
+                        ))}
                       </div>
                     ) : (
-                      <div className="summary-note">
-                        <p>Нет подключённых аккаунтов. Сначала добавь хотя бы один аккаунт слева.</p>
-                      </div>
+                      <div className="summary-note">Нет аккаунтов</div>
                     )}
-                  </section>
+                  </div>
 
-                  <section className="settings-card">
+                  {/* Step 2: Recipients */}
+                  <div className="settings-card">
                     <div className="settings-card-head">
-                      <h3>2. Файл с номерами</h3>
-                      <p>TXT-файл, из которого будут браться номера для отправки.</p>
+                      <h3>Получатели</h3>
+                      <p>Файл с номерами телефонов</p>
                     </div>
 
                     <div className="settings-grid two-columns">
-                      <label className="field-block span-two">
-                        <span className="field-label">Путь к TXT-файлу с номерами</span>
+                      <FormField label="Путь к файлу" className="span-two">
                         <input
                           className="settings-input"
                           type="text"
                           value={broadcastDraft.recipientsFilePath}
-                          placeholder="/Users/.../numbers.txt"
-                          onChange={(event) => updateBroadcastDraft('recipientsFilePath', event.target.value)}
+                          placeholder="/path/to/numbers.txt"
+                          onChange={(e) => updateBroadcastDraft('recipientsFilePath', e.target.value)}
                         />
-                      </label>
-
-                      <label className="checkbox-row checked span-two">
-                        <input
-                          className="checkbox-input"
-                          type="checkbox"
-                          checked={broadcastDraft.markProcessedNumbers}
-                          onChange={() =>
-                            updateBroadcastDraft('markProcessedNumbers', !broadcastDraft.markProcessedNumbers)
-                          }
-                        />
-                        <div className="checkbox-copy">
-                          <strong className="checkbox-title">Помечать номер в TXT</strong>
-                          <span className="checkbox-description">
-                            После успешной отправки номер будет отмечен как обработанный.
-                          </span>
-                        </div>
-                      </label>
+                      </FormField>
                     </div>
-                  </section>
 
-                  <section className="settings-card">
+                    <div className="checkbox-list">
+                      <CheckboxField
+                        checked={broadcastDraft.markProcessedNumbers}
+                        onChange={() => updateBroadcastDraft('markProcessedNumbers', !broadcastDraft.markProcessedNumbers)}
+                        title="Помечать обработанные"
+                        description="Номера будут отмечены после отправки"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Step 3: Message */}
+                  <div className="settings-card">
                     <div className="settings-card-head">
-                      <h3>3. Текст и рандомизация</h3>
-                      <p>Шаблон сообщения и параметры вариативности текста.</p>
+                      <h3>Сообщение</h3>
+                      <p>Текст и параметры рандомизации</p>
                     </div>
 
                     <div className="settings-grid two-columns">
-                      <label className="field-block">
-                        <span className="field-label">Минимум слов в сообщении</span>
+                      <FormField label="Мин. слов">
                         <input
                           className="settings-input"
                           type="text"
                           value={broadcastDraft.minimumWords}
-                          placeholder="8"
-                          onChange={(event) => updateBroadcastDraft('minimumWords', event.target.value)}
+                          onChange={(e) => updateBroadcastDraft('minimumWords', e.target.value)}
                         />
-                      </label>
-
-                      <label className="field-block">
-                        <span className="field-label">Сообщений на один номер</span>
+                      </FormField>
+                      <FormField label="Сообщений на номер">
                         <input
                           className="settings-input"
                           type="text"
                           value={broadcastDraft.messagesPerNumber}
-                          placeholder="1"
-                          onChange={(event) => updateBroadcastDraft('messagesPerNumber', event.target.value)}
+                          onChange={(e) => updateBroadcastDraft('messagesPerNumber', e.target.value)}
                         />
-                      </label>
-
-                      <label className="field-block span-two">
-                        <span className="field-label">Шаблон / спинтакс</span>
+                      </FormField>
+                      <FormField label="Текст сообщения" className="span-two">
                         <textarea
                           className="settings-textarea"
                           value={broadcastDraft.spintaxTemplate}
-                          placeholder="Напиши здесь текст сообщения или шаблон со спинтаксом"
-                          onChange={(event) => updateBroadcastDraft('spintaxTemplate', event.target.value)}
+                          placeholder="Введите текст или шаблон спинтакса..."
+                          onChange={(e) => updateBroadcastDraft('spintaxTemplate', e.target.value)}
                         />
-                      </label>
+                      </FormField>
                     </div>
 
-                    <div className="checkbox-list compact-checkbox-list">
-                      {[
-                        ['randomFullMessages', 'Полные рандомные предложения', 'Генерировать полноценные варианты, а не короткие фразы.'],
-                        ['useSpintax', 'Использовать спинтакс', 'Подставлять разные слова и фразы из шаблона.'],
-                        ['mixRuEnLetters', 'Смешивать похожие русские и английские буквы', 'Небольшая вариативность написания для разных сообщений.'],
-                        ['ensureUniqueMessages', 'Делать каждое сообщение уникальным', 'Не повторять одинаковый текст между отправками.'],
-                      ].map(([key, title, description]) => {
-                        const typedKey = key as
-                          | 'randomFullMessages'
-                          | 'useSpintax'
-                          | 'mixRuEnLetters'
-                          | 'ensureUniqueMessages'
-                        const checked = broadcastDraft[typedKey]
-
-                        return (
-                          <label key={key} className={checked ? 'checkbox-row checked' : 'checkbox-row'}>
-                            <input
-                              className="checkbox-input"
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() => updateBroadcastDraft(typedKey, !checked)}
-                            />
-                            <div className="checkbox-copy">
-                              <strong className="checkbox-title">{title}</strong>
-                              <span className="checkbox-description">{description}</span>
-                            </div>
-                          </label>
-                        )
-                      })}
+                    <div className="checkbox-list">
+                      <CheckboxField
+                        checked={broadcastDraft.useSpintax}
+                        onChange={() => updateBroadcastDraft('useSpintax', !broadcastDraft.useSpintax)}
+                        title="Спинтакс"
+                        description="Использовать вариации {текст|текст}"
+                      />
+                      <CheckboxField
+                        checked={broadcastDraft.ensureUniqueMessages}
+                        onChange={() => updateBroadcastDraft('ensureUniqueMessages', !broadcastDraft.ensureUniqueMessages)}
+                        title="Уникальные сообщения"
+                        description="Каждое сообщение будет отличаться"
+                      />
                     </div>
-                  </section>
+                  </div>
 
-                  <section className="settings-card">
+                  {/* Step 4: Timing */}
+                  <div className="settings-card">
                     <div className="settings-card-head">
-                      <h3>4. Темп отправки</h3>
-                      <p>Имитация набора и задержки между сообщениями задаются диапазонами.</p>
+                      <h3>Темп отправки</h3>
+                      <p>Задержки и интервалы между сообщениями</p>
                     </div>
 
                     <div className="settings-grid three-columns">
-                      <label className="field-block">
-                        <span className="field-label">Набор текста от, сек</span>
+                      <FormField label="Набор от, сек">
                         <input
                           className="settings-input"
                           type="text"
                           value={broadcastDraft.typingMinSec}
-                          onChange={(event) => updateBroadcastDraft('typingMinSec', event.target.value)}
+                          onChange={(e) => updateBroadcastDraft('typingMinSec', e.target.value)}
                         />
-                      </label>
-                      <label className="field-block">
-                        <span className="field-label">Набор текста до, сек</span>
+                      </FormField>
+                      <FormField label="Набор до, сек">
                         <input
                           className="settings-input"
                           type="text"
                           value={broadcastDraft.typingMaxSec}
-                          onChange={(event) => updateBroadcastDraft('typingMaxSec', event.target.value)}
+                          onChange={(e) => updateBroadcastDraft('typingMaxSec', e.target.value)}
                         />
-                      </label>
-                      <label className="field-block">
-                        <span className="field-label">Интервал от, сек</span>
+                      </FormField>
+                      <FormField label="Интервал от, сек">
                         <input
                           className="settings-input"
                           type="text"
                           value={broadcastDraft.intervalMinSec}
-                          onChange={(event) => updateBroadcastDraft('intervalMinSec', event.target.value)}
+                          onChange={(e) => updateBroadcastDraft('intervalMinSec', e.target.value)}
                         />
-                      </label>
-                      <label className="field-block">
-                        <span className="field-label">Интервал до, сек</span>
+                      </FormField>
+                      <FormField label="Интервал до, сек">
                         <input
                           className="settings-input"
                           type="text"
                           value={broadcastDraft.intervalMaxSec}
-                          onChange={(event) => updateBroadcastDraft('intervalMaxSec', event.target.value)}
+                          onChange={(e) => updateBroadcastDraft('intervalMaxSec', e.target.value)}
                         />
-                      </label>
-                      <label className="field-block">
-                        <span className="field-label">Повторы при ошибке</span>
+                      </FormField>
+                      <FormField label="Повторы">
                         <input
                           className="settings-input"
                           type="text"
                           value={broadcastDraft.retryAttempts}
-                          onChange={(event) => updateBroadcastDraft('retryAttempts', event.target.value)}
+                          onChange={(e) => updateBroadcastDraft('retryAttempts', e.target.value)}
                         />
-                      </label>
-                      <label className="field-block">
-                        <span className="field-label">Стоп после ошибок</span>
+                      </FormField>
+                      <FormField label="Стоп после ошибок">
                         <input
                           className="settings-input"
                           type="text"
                           value={broadcastDraft.stopAfterErrors}
-                          onChange={(event) => updateBroadcastDraft('stopAfterErrors', event.target.value)}
+                          onChange={(e) => updateBroadcastDraft('stopAfterErrors', e.target.value)}
                         />
-                      </label>
+                      </FormField>
                     </div>
-                  </section>
+                  </div>
 
-                  <section className="settings-card">
+                  {/* Step 5: Run */}
+                  <div className="settings-card">
                     <div className="settings-card-head">
-                      <h3>5. Запуск</h3>
-                      <p>Здесь останутся запуск, пауза, продолжение и текущее состояние рассылки.</p>
+                      <h3>Запуск</h3>
                     </div>
 
                     <div className="summary-stack compact-summary">
@@ -1336,12 +1107,8 @@ export function App() {
                         <strong>{selectedBroadcastAccounts.length}</strong>
                       </div>
                       <div className="summary-row">
-                        <span>Номера</span>
+                        <span>Файл</span>
                         <strong>{shortPath(broadcastDraft.recipientsFilePath)}</strong>
-                      </div>
-                      <div className="summary-row">
-                        <span>Текст</span>
-                        <strong>{broadcastDraft.spintaxTemplate.trim() ? 'Заполнен' : 'Не заполнен'}</strong>
                       </div>
                       <div className="summary-row">
                         <span>Сообщений на номер</span>
@@ -1352,310 +1119,196 @@ export function App() {
                     <div className="broadcast-run-controls">
                       <button
                         className="primary-run-button"
-                        type="button"
-                        onClick={() =>
-                          updateBroadcastDraft(
-                            'draftStatus',
-                            'Запуск ещё переносится в v2. На этом этапе готов уже сам экран и состояние формы.',
-                          )
-                        }
+                        onClick={() => updateBroadcastDraft('draftStatus', 'Запуск рассылки в разработке')}
                       >
-                        Старт
+                        Запустить рассылку
                       </button>
-
                       <div className="broadcast-run-secondary-actions">
-                        <button className="secondary-button" type="button" disabled>
-                          Пауза
-                        </button>
-                        <button className="secondary-button" type="button" disabled>
-                          Продолжить запуск
-                        </button>
-                        <button className="danger-button" type="button" disabled>
-                          Стоп
-                        </button>
+                        <button className="secondary-button" disabled>Пауза</button>
+                        <button className="danger-button" disabled>Стоп</button>
                       </div>
                     </div>
-                  </section>
+                  </div>
                 </div>
               </section>
-            ) : null}
+            )}
 
-            {activeTab === 'warmup' ? (
-              <section className="accounts-main-panel surface">
+            {/* ===== WARMUP TAB ===== */}
+            {activeTab === 'warmup' && (
+              <section className="accounts-main-panel">
                 <div className="broadcast-panel">
-                  <section className="settings-card broadcast-intro-card">
+                  <div className="broadcast-intro-card">
                     <h2 className="section-title">Прогрев</h2>
                     <p className="section-subtitle">
-                      Короткие рандомные сообщения для мягкого прогрева WhatsApp-аккаунтов.
+                      Короткие сообщения для мягкого прогрева аккаунтов
                     </p>
-                    {warmupDraft.draftStatus ? (
+                    {warmupDraft.draftStatus && (
                       <p className="broadcast-draft-status">{warmupDraft.draftStatus}</p>
-                    ) : null}
-                  </section>
+                    )}
+                  </div>
 
-                  <section className="settings-card">
+                  <div className="settings-card">
                     <div className="settings-card-head">
-                      <h3>1. Аккаунты прогрева</h3>
-                      <p>Отметь аккаунты, которые будут отправлять короткие сообщения для прогрева.</p>
+                      <h3>Аккаунты</h3>
+                      <p>Выберите аккаунты для прогрева</p>
                     </div>
 
-                    <div className="settings-grid two-columns">
-                      <label className="field-block span-two">
-                        <span className="field-label">Название запуска</span>
-                        <input
-                          className="settings-input"
-                          type="text"
-                          value={warmupDraft.campaignName}
-                          onChange={(event) => updateWarmupDraft('campaignName', event.target.value)}
-                        />
-                      </label>
-                    </div>
-
-                    <p className="broadcast-selected-note">Сейчас выбрано: {selectedWarmupAccountsLabel}</p>
+                    <FormField label="Название">
+                      <input
+                        className="settings-input"
+                        type="text"
+                        value={warmupDraft.campaignName}
+                        placeholder="Прогрев новых аккаунтов"
+                        onChange={(e) => updateWarmupDraft('campaignName', e.target.value)}
+                      />
+                    </FormField>
 
                     {snapshot?.accounts.length ? (
                       <div className="checkbox-list">
-                        {snapshot.accounts.map((account) => {
-                          const checked = warmupDraft.selectedAccountIds.includes(account.id)
-
-                          return (
-                            <label
-                              key={account.id}
-                              className={checked ? 'checkbox-row account-checkbox checked' : 'checkbox-row account-checkbox'}
-                            >
-                              <input
-                                className="checkbox-input"
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() => toggleWarmupAccount(account.id)}
-                              />
-
-                              <div className="avatar" style={{ background: avatarGradientForAccount(account.id) }}>
-                                {initialsForAccount(account.displayName)}
+                        {snapshot.accounts.map((account) => (
+                          <CheckboxField
+                            key={account.id}
+                            checked={warmupDraft.selectedAccountIds.includes(account.id)}
+                            onChange={() => toggleWarmupAccount(account.id)}
+                            title={account.displayName}
+                            description={account.phone}
+                            avatar={
+                              <div className="avatar" style={{ background: getAvatarGradient(account.id) }}>
+                                {getInitials(account.displayName)}
                               </div>
-
-                              <div className="checkbox-copy">
-                                <strong className="checkbox-title">{account.displayName}</strong>
-                                <span className="checkbox-description">{account.phone}</span>
-                              </div>
-
-                              <span className={`account-presence ${toneClassForStatus(account.status)}`}>
-                                {labelForStatus(account.status)}
-                              </span>
-                            </label>
-                          )
-                        })}
+                            }
+                          />
+                        ))}
                       </div>
                     ) : (
-                      <div className="summary-note">
-                        <p>Нет подключённых аккаунтов. Сначала добавь хотя бы один аккаунт слева.</p>
-                      </div>
+                      <div className="summary-note">Нет аккаунтов</div>
                     )}
-                  </section>
+                  </div>
 
-                  <section className="settings-card">
+                  <div className="settings-card">
                     <div className="settings-card-head">
-                      <h3>2. Файл с номерами</h3>
-                      <p>TXT-файл с номерами, по которым будут идти короткие прогревочные сообщения.</p>
+                      <h3>Получатели</h3>
                     </div>
 
-                    <div className="settings-grid two-columns">
-                      <label className="field-block span-two">
-                        <span className="field-label">Путь к TXT-файлу с номерами</span>
-                        <input
-                          className="settings-input"
-                          type="text"
-                          value={warmupDraft.recipientsFilePath}
-                          placeholder="/Users/.../numbers.txt"
-                          onChange={(event) => updateWarmupDraft('recipientsFilePath', event.target.value)}
-                        />
-                      </label>
+                    <FormField label="Файл с номерами">
+                      <input
+                        className="settings-input"
+                        type="text"
+                        value={warmupDraft.recipientsFilePath}
+                        placeholder="/path/to/numbers.txt"
+                        onChange={(e) => updateWarmupDraft('recipientsFilePath', e.target.value)}
+                      />
+                    </FormField>
 
-                      <label className="checkbox-row checked span-two">
-                        <input
-                          className="checkbox-input"
-                          type="checkbox"
-                          checked={warmupDraft.markProcessedNumbers}
-                          onChange={() =>
-                            updateWarmupDraft('markProcessedNumbers', !warmupDraft.markProcessedNumbers)
-                          }
-                        />
-                        <div className="checkbox-copy">
-                          <strong className="checkbox-title">Помечать номер в TXT</strong>
-                          <span className="checkbox-description">
-                            После успешной отправки номер будет отмечен как обработанный.
-                          </span>
-                        </div>
-                      </label>
+                    <div className="checkbox-list">
+                      <CheckboxField
+                        checked={warmupDraft.markProcessedNumbers}
+                        onChange={() => updateWarmupDraft('markProcessedNumbers', !warmupDraft.markProcessedNumbers)}
+                        title="Помечать обработанные"
+                      />
                     </div>
-                  </section>
+                  </div>
 
-                  <section className="settings-card">
+                  <div className="settings-card">
                     <div className="settings-card-head">
-                      <h3>3. Темп прогрева</h3>
-                      <p>Сообщения для прогрева короткие, поэтому диапазоны обычно мягче, чем у рассылки.</p>
+                      <h3>Настройки</h3>
                     </div>
 
                     <div className="settings-grid three-columns">
-                      <label className="field-block">
-                        <span className="field-label">Сообщений на номер</span>
+                      <FormField label="Сообщений">
                         <input
                           className="settings-input"
                           type="text"
                           value={warmupDraft.messagesPerNumber}
-                          onChange={(event) => updateWarmupDraft('messagesPerNumber', event.target.value)}
+                          onChange={(e) => updateWarmupDraft('messagesPerNumber', e.target.value)}
                         />
-                      </label>
-                      <label className="field-block">
-                        <span className="field-label">Набор текста от, сек</span>
-                        <input
-                          className="settings-input"
-                          type="text"
-                          value={warmupDraft.typingMinSec}
-                          onChange={(event) => updateWarmupDraft('typingMinSec', event.target.value)}
-                        />
-                      </label>
-                      <label className="field-block">
-                        <span className="field-label">Набор текста до, сек</span>
-                        <input
-                          className="settings-input"
-                          type="text"
-                          value={warmupDraft.typingMaxSec}
-                          onChange={(event) => updateWarmupDraft('typingMaxSec', event.target.value)}
-                        />
-                      </label>
-                      <label className="field-block">
-                        <span className="field-label">Интервал от, сек</span>
+                      </FormField>
+                      <FormField label="Интервал от">
                         <input
                           className="settings-input"
                           type="text"
                           value={warmupDraft.intervalMinSec}
-                          onChange={(event) => updateWarmupDraft('intervalMinSec', event.target.value)}
+                          onChange={(e) => updateWarmupDraft('intervalMinSec', e.target.value)}
                         />
-                      </label>
-                      <label className="field-block">
-                        <span className="field-label">Интервал до, сек</span>
+                      </FormField>
+                      <FormField label="Интервал до">
                         <input
                           className="settings-input"
                           type="text"
                           value={warmupDraft.intervalMaxSec}
-                          onChange={(event) => updateWarmupDraft('intervalMaxSec', event.target.value)}
+                          onChange={(e) => updateWarmupDraft('intervalMaxSec', e.target.value)}
                         />
-                      </label>
-                      <label className="field-block">
-                        <span className="field-label">Повторы при ошибке</span>
-                        <input
-                          className="settings-input"
-                          type="text"
-                          value={warmupDraft.retryAttempts}
-                          onChange={(event) => updateWarmupDraft('retryAttempts', event.target.value)}
-                        />
-                      </label>
-                      <label className="field-block">
-                        <span className="field-label">Стоп после ошибок</span>
-                        <input
-                          className="settings-input"
-                          type="text"
-                          value={warmupDraft.stopAfterErrors}
-                          onChange={(event) => updateWarmupDraft('stopAfterErrors', event.target.value)}
-                        />
-                      </label>
+                      </FormField>
                     </div>
-                  </section>
+                  </div>
 
-                  <section className="settings-card">
-                    <div className="settings-card-head">
-                      <h3>4. Запуск</h3>
-                      <p>Этот блок уже повторяет структуру v1, а сам движок запуска перенесём следующим шагом.</p>
-                    </div>
-
+                  <div className="settings-card">
                     <div className="summary-stack compact-summary">
                       <div className="summary-row">
                         <span>Аккаунты</span>
                         <strong>{selectedWarmupAccounts.length}</strong>
                       </div>
                       <div className="summary-row">
-                        <span>Номера</span>
+                        <span>Файл</span>
                         <strong>{shortPath(warmupDraft.recipientsFilePath)}</strong>
-                      </div>
-                      <div className="summary-row">
-                        <span>Сообщений на номер</span>
-                        <strong>{warmupDraft.messagesPerNumber}</strong>
                       </div>
                     </div>
 
                     <div className="broadcast-run-controls">
                       <button
                         className="primary-run-button"
-                        type="button"
-                        onClick={() =>
-                          updateWarmupDraft(
-                            'draftStatus',
-                            'Боевой запуск прогрева ещё переносится в v2. На этом этапе уже готов экран и состояние.',
-                          )
-                        }
+                        onClick={() => updateWarmupDraft('draftStatus', 'Запуск прогрева в разработке')}
                       >
-                        Старт
+                        Запустить прогрев
                       </button>
-
                       <div className="broadcast-run-secondary-actions">
-                        <button className="secondary-button" type="button" disabled>
-                          Пауза
-                        </button>
-                        <button className="secondary-button" type="button" disabled>
-                          Продолжить запуск
-                        </button>
-                        <button className="danger-button" type="button" disabled>
-                          Стоп
-                        </button>
+                        <button className="secondary-button" disabled>Пауза</button>
+                        <button className="danger-button" disabled>Стоп</button>
                       </div>
                     </div>
-                  </section>
+                  </div>
                 </div>
               </section>
-            ) : null}
+            )}
 
-            {activeTab === 'checker' ? (
-              <section className="accounts-main-panel surface">
+            {/* ===== CHECKER TAB ===== */}
+            {activeTab === 'checker' && (
+              <section className="accounts-main-panel">
                 {selectedAccount ? (
-                  <div className="settings-grid two-columns checker-grid">
+                  <div className="checker-grid">
                     <div className="settings-card">
                       <div className="section-header">
                         <div>
-                          <h3 className="section-title">Чекер номеров</h3>
-                          <p className="section-subtitle">
-                            Проверка через аккаунт {selectedAccount.displayName}
-                          </p>
+                          <h3 className="section-title">Проверка номеров</h3>
+                          <p className="section-subtitle">{selectedAccount.displayName}</p>
                         </div>
-                        <span className="count-pill soft">{selectedAccount.phone}</span>
                       </div>
 
                       <textarea
                         className="composer-input checker-input"
                         value={checkerInput}
-                        placeholder="Каждый номер с новой строки или через запятую"
+                        placeholder="Каждый номер с новой строки..."
                         disabled={checkerBusy || selectedAccount.source !== 'v2-runtime'}
-                        onChange={(event) => setCheckerInput(event.target.value)}
+                        onChange={(e) => setCheckerInput(e.target.value)}
                       />
 
                       <div className="checker-actions">
                         <button
-                          className="add-account-button"
+                          className="primary-run-button"
                           disabled={checkerBusy || selectedAccount.source !== 'v2-runtime'}
                           onClick={() => void runNumberCheck()}
                         >
-                          {checkerBusy ? 'Проверяем...' : 'Проверить номера'}
+                          {checkerBusy ? 'Проверка...' : 'Проверить'}
                         </button>
                       </div>
 
-                      {checkerStatus ? <p className="composer-status">{checkerStatus}</p> : null}
+                      {checkerStatus && <p className="composer-status">{checkerStatus}</p>}
                     </div>
 
                     <div className="settings-card">
                       <div className="section-header">
                         <div>
                           <h3 className="section-title">Результаты</h3>
-                          <p className="section-subtitle">Последняя проверка выбранного аккаунта</p>
                         </div>
                       </div>
 
@@ -1670,73 +1323,68 @@ export function App() {
                         </div>
                       </div>
 
-                      {checkerResult ? (
-                        checkerResult.results.length > 0 ? (
-                          <div className="checker-results">
-                            {checkerResult.results.map((item) => (
-                              <div key={`${item.digits}:${item.queriedJid}`} className="checker-result-row">
-                                <div className="checker-result-copy">
-                                  <strong className="checker-result-number">{item.input}</strong>
-                                  <p className="checker-result-meta">
-                                    {item.exists
-                                      ? item.resultJid
-                                        ? `WhatsApp: ${item.resultJid}`
-                                        : 'Есть в WhatsApp'
-                                      : 'Не найден в WhatsApp'}
-                                  </p>
-                                </div>
-                                <span className={item.exists ? 'count-pill' : 'count-pill soft'}>
-                                  {item.exists ? 'Есть' : 'Нет'}
-                                </span>
+                      {checkerResult?.results.length ? (
+                        <div className="checker-results">
+                          {checkerResult.results.map((item) => (
+                            <div key={`${item.digits}:${item.queriedJid}`} className="checker-result-row">
+                              <div className="checker-result-copy">
+                                <strong className="checker-result-number">{item.input}</strong>
+                                <p className="checker-result-meta">
+                                  {item.exists ? 'WhatsApp' : 'Не найден'}
+                                </p>
                               </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <div className="search-empty">Для этой проверки пока нет результатов.</div>
-                        )
+                              <span className={`count-pill ${item.exists ? '' : 'soft'}`}>
+                                {item.exists ? 'Да' : 'Нет'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
                       ) : (
-                        <div className="search-empty">Результаты проверки появятся здесь.</div>
+                        <div className="search-empty">Результаты появятся здесь</div>
                       )}
                     </div>
                   </div>
                 ) : (
                   <div className="settings-card">
-                    <div className="settings-card-head">
-                      <h3>Нет выбранного аккаунта</h3>
-                      <p>Сначала выбери аккаунт слева, и затем можно будет запускать проверку.</p>
-                    </div>
+                    <EmptyState message="Выберите аккаунт для проверки" />
                   </div>
                 )}
               </section>
-            ) : null}
+            )}
 
-            {activeTab === 'history' ? (
-              <PlaceholderPanel
-                title="История запусков пока не перенесена"
-                body="Когда будут готовы рассылка и прогрев, сюда переедут run history и детали запусков."
-              />
-            ) : null}
+            {/* ===== HISTORY TAB ===== */}
+            {activeTab === 'history' && (
+              <section className="accounts-main-panel">
+                <div className="settings-card">
+                  <div className="settings-card-head">
+                    <h3>История запусков</h3>
+                    <p>История рассылок и прогревов будет отображаться здесь.</p>
+                  </div>
+                  <EmptyState message="История пока пуста" />
+                </div>
+              </section>
+            )}
           </div>
         </div>
       </div>
 
-      {pairingMode ? (
-        <div className="modal-backdrop">
-          <section className="add-account-modal surface">
+      {/* ===== PAIRING MODAL ===== */}
+      {pairingMode && (
+        <div className="modal-backdrop" onClick={closePairing}>
+          <section className="add-account-modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div>
                 <p className="eyebrow">Подключение</p>
                 <h2 className="modal-title">
-                  {pairingMode.kind === 'add' ? 'Добавить аккаунт' : 'Перепривязать аккаунт'}
+                  {pairingMode.kind === 'add' ? 'Добавить аккаунт' : 'Перепривязать'}
                 </h2>
                 <p className="modal-subtitle">
                   {pairingMode.kind === 'add'
-                    ? 'Новый аккаунт будет подключён через QR.'
-                    : `Аккаунт ${pairingMode.account.displayName} будет перепривязан через новый QR.`}
+                    ? 'Сканируйте QR-код в WhatsApp'
+                    : `Перепривязка ${pairingMode.account.displayName}`}
                 </p>
               </div>
-
-              <button className="refresh-button" onClick={closePairing}>
+              <button className="secondary-button" onClick={closePairing}>
                 Закрыть
               </button>
             </div>
@@ -1745,22 +1393,17 @@ export function App() {
               <div className="qr-stage">
                 {pairingQrImageUrl ? (
                   <div className="qr-frame">
-                    <img className="qr-image" src={pairingQrImageUrl} alt="QR код WhatsApp" />
+                    <img className="qr-image" src={pairingQrImageUrl} alt="QR" />
                   </div>
                 ) : pairingQrMarkup ? (
-                  <div
-                    className="qr-frame"
-                    dangerouslySetInnerHTML={{
-                      __html: pairingQrMarkup
-                    }}
-                  />
+                  <div className="qr-frame" dangerouslySetInnerHTML={{ __html: pairingQrMarkup }} />
                 ) : (
                   <div className="qr-placeholder">
                     <div className="qr-spinner" />
                     <p className="qr-placeholder-title">
-                      {pairingSnapshot?.statusText ?? (pairingBusy ? 'Подготавливаем подключение' : 'Ждём QR')}
+                      {pairingSnapshot?.statusText ?? 'Подготовка...'}
                     </p>
-                    <p className="qr-placeholder-copy">Код подключения появится автоматически.</p>
+                    <p className="qr-placeholder-copy">QR-код появится автоматически</p>
                   </div>
                 )}
 
@@ -1771,7 +1414,7 @@ export function App() {
                   </div>
                   <div className="status-chip compact">
                     <span className="chip-label">Статус</span>
-                    <strong>{pairingSnapshot?.statusText ?? 'Подготовка'}</strong>
+                    <strong>{pairingSnapshot?.statusText ?? 'Ожидание'}</strong>
                   </div>
                 </div>
               </div>
@@ -1780,21 +1423,15 @@ export function App() {
                 <div className="settings-card">
                   <div className="settings-card-head">
                     <h3>Прокси</h3>
-                    <p>Необязательно. Если укажешь прокси здесь, он будет использоваться уже при подключении.</p>
+                    <p>Необязательно</p>
                   </div>
-
                   <input
                     className="settings-input"
                     type="text"
-                    placeholder="http://user:pass@host:port или socks5://host:port"
+                    placeholder="http://user:pass@host:port"
                     value={pairingOptions.proxyUrl ?? ''}
                     disabled={Boolean(pairingLaunch)}
-                    onChange={(event) =>
-                      setPairingOptions((current) => ({
-                        ...current,
-                        proxyUrl: event.target.value
-                      }))
-                    }
+                    onChange={(e) => setPairingOptions({ ...pairingOptions, proxyUrl: e.target.value })}
                   />
                 </div>
 
@@ -1807,46 +1444,30 @@ export function App() {
                   <div className="timer-progress-track">
                     <div className="timer-progress-fill" style={{ width: `${progressWidth}%` }} />
                   </div>
-                  <p className="timer-caption">Код обновляется автоматически.</p>
+                  <p className="timer-caption">Обновляется автоматически</p>
                 </div>
 
                 <div className="modal-notes">
-                  <p className="modal-note-title">
-                    {pairingMode.kind === 'add' ? 'Подключаем новый аккаунт' : 'Перепривязываем существующий аккаунт'}
-                  </p>
+                  <p className="modal-note-title">Инструкция</p>
                   <p className="modal-note-text">
-                    {pairingMode.kind === 'add'
-                      ? 'После успешного сканирования аккаунт должен появиться слева сразу, без рестарта.'
-                      : 'После успешного сканирования аккаунт вернётся в общий список и останется выбранным.'}
+                    Откройте WhatsApp на телефоне, перейдите в Настройки и Связанные устройства, затем сканируйте QR-код.
                   </p>
-                  {pairingSnapshot?.connection === 'close' && !pairingSnapshot.qrPayload ? (
-                    <p className="qr-placeholder-copy error">
-                      {pairingSnapshot.statusText}
-                      {pairingSnapshot.lastDisconnectStatusCode
-                        ? ` (код ${pairingSnapshot.lastDisconnectStatusCode})`
-                        : ''}
-                    </p>
-                  ) : null}
-                  {pairingError ? <p className="qr-placeholder-copy error">{pairingError}</p> : null}
+                  {pairingError && <p className="qr-placeholder-copy error">{pairingError}</p>}
                 </div>
 
                 <div className="modal-actions">
                   <button
                     className="secondary-button"
-                    onClick={() =>
-                      pairingLaunch?.slotId
-                        ? void readPairingSnapshot(pairingLaunch.slotId)
-                        : undefined
-                    }
+                    onClick={() => pairingLaunch?.slotId && void readPairingSnapshot(pairingLaunch.slotId)}
                   >
-                    Проверить сейчас
+                    Обновить статус
                   </button>
                 </div>
               </div>
             </div>
           </section>
         </div>
-      ) : null}
+      )}
     </div>
   )
 }
